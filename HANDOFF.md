@@ -6,9 +6,9 @@ Read this first. It explains what the game is, how the code is laid out, how it 
 
 **Island Night** is a co-op (up to 8 players) top-down survival game for phones and browsers. Players chop trees, mine rocks, pick berries, keep a campfire fuelled, craft gear and walls, sail between islands, and survive nightly waves of aliens, wolves, raiders and other creatures. There is a persistent account (diamonds, unlocked classes, per-class XP/levels) and one saved game per account.
 
-- Repo: `github.com/aalkouri/island_night` (the local folder is named `girl_game`; same repo).
+- Repo: `github.com/aalkouri/island_night`, checked out at `C:\dev\island_night` (all projects and tools live in `C:\dev`).
 - Live site: `https://island.alkouri.com`
-- Android app: a Capacitor shell, package `com.alkouri.islandnight` (see `mobile/`).
+- Phone app (Android and iPhone): a native Flutter app in `app/` that runs the game on the phone itself (in progress, see `app/README.md`). It replaces the old Capacitor shell in `mobile/`; both use the package name `com.alkouri.islandnight`, so don't upload the old one to a store.
 - Stack: plain Node.js + `ws` server, vanilla JS client rendered with PixiJS 7 (loaded from CDN). **No build step, no framework, no bundler, no TypeScript, no test suite.**
 
 ## 2. Working rules (from the owner — follow these)
@@ -36,7 +36,8 @@ Read this first. It explains what the game is, how the code is laid out, how it 
 | `public/sprites/*.webp` | | 140 in-game sprites (about 1.2 MB): creatures and the 20 classes as `<name>_front` / `_side` / `_back`, plus structures, resources, boats and tools. |
 | `public/ui/*.webp/png` | | Menu art (backgrounds, buttons, icons). |
 | `public/privacy.html`, `public/delete-account.html` | | Store-required pages served by the game server. |
-| `mobile/` | | Capacitor Android app. `prepare-web.js` copies `public/` into `mobile/www` and injects `window.GAME_BASE` (the server URL from `game-url.txt` or `GAME_URL`) and `window.IN_APP=true`. See `mobile/README.md` and `mobile/store/STORE.md`. |
+| `app/` | | The native phone app (Flutter). The game rules are ported to Dart in `app/lib/sim/`; the website keeps its own code and its own player progress. A rule change that should apply to both is made in both. |
+| `mobile/` | | The old Capacitor Android app. `prepare-web.js` copies `public/` into `mobile/www` and injects `window.GAME_BASE` (the server URL from `game-url.txt` or `GAME_URL`) and `window.IN_APP=true`. See `mobile/README.md` and `mobile/store/STORE.md`. |
 | `.github/workflows/android.yml` | | Manual or `android-v*` tag: builds a debug APK, plus a signed `.aab` when the signing secrets exist. |
 | `deploy/README.md` | | How the server deploy works (summarised in §7). |
 | `.claude/launch.json` | | Local dev server config (port 8317). |

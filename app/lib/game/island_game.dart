@@ -1,0 +1,760 @@
+// Draws the world and turns fingers into input. The rules are in sim/world.dart; this file only looks at them.
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import '../sim/shapes.dart';
+import '../sim/world.dart';
+import 'art.dart';
+
+double _clamp(double v, double a, double b) => v < a ? a : v > b ? b : v;
+
+/// What the buttons and bars on top of the game show. Rebuilt a few times a second.
+class Hud {
+  String act = 'ACT', toast = '';
+  int fuel = 0, fuelMax = 1, lvl = 1, day = 1, phase = 0, secsLeft = 0, fps = 0, slowest = 0;
+  double stamina = 1;
+  bool tired = false;
+  Map<DropKind, int> bag = const {};
+}
+
+class _Part {
+  _Part(this.img, this.x, this.y, this.vx, this.vy, this.max, this.s0, this.s1, this.col, this.a0, this.g) : life = max;
+  final ui.Image img;
+  double x, y, vx, vy, life;
+  final double max, s0, s1, a0, g;
+  final Color col;
+}
+
+class _ResView {
+  double shake = 0, bar = 0, pop = 1;
+  bool alive = true;
+}
+
+class _Faller {
+  _Faller(this.res, this.kind, this.dir);
+  final Res res;
+  final ResKind kind;
+  final double dir;
+  double t = 0;
+  bool landed = false;
+}
+
+class _DropView {
+  _DropView(this.ph);
+  double t = 0;
+  final double ph;
+}
+
+class _Flyer {
+  _Flyer(this.d, this.pid);
+  final Drop d;
+  final int pid;
+  double t = 0;
+}
+
+class _Text {
+  _Text(this.p, this.x, this.y);
+  final TextPainter p;
+  double x, y, life = 1.1;
+}
+
+class _Who {
+  double px = 0, py = 0, x = 0, y = 0, speed = 0, walk = 0, dust = 0, swingT = -1, swingA = 0;
+  String view = 'front', tool = '';
+  double flip = 1;
+}
+
+class _Decor {
+  _Decor(this.kind, this.x, this.y, this.s, this.rot, this.col);
+  final int kind;
+  final double x, y, s, rot;
+  final Color col;
+}
+
+class _Item {
+  _Item(this.y, this.draw);
+  final double y;
+  final void Function(Canvas) draw;
+}
+
+class IslandGame extends Game {
+  IslandGame({String? code, this.artReady}) : world = World(code ?? _newCode());
+
+  static String _newCode() {
+    const l = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    final r = math.Random();
+    return List.generate(4, (_) => l[r.nextInt(l.length)]).join();
+  }
+
+  final World world;
+  final VoidCallback? artReady;
+  final Art art = Art();
+  late final Player me = world.addPlayer();
+  final ValueNotifier<Hud> hud = ValueNotifier(Hud());
+  final math.Random _r = math.Random();
+  bool ready = false;
+
+  // ---- input ----
+  Offset? stickAt, stickTo;
+  bool act = false;
+  double userZoom = .85;
+  void setZoom(double v) => userZoom = _clamp(v, .53, 1.8);
+
+  void _readInput() {
+    final i = me.input;
+    i.dx = i.dy = i.run = 0;
+    i.act = act;
+    final a = stickAt, b = stickTo;
+    if (a == null || b == null) return;
+    final d = (b - a).distance;
+    if (d < 3) return; // full walking speed after 24 points of drag; pushed past the ring you run, faster the further
+    final k = math.min(1, d / 24) / d;
+    i.dx = (b.dx - a.dx) * k;
+    i.dy = (b.dy - a.dy) * k;
+    i.run = _clamp((d / 55 - 1.15) / .75, 0, 1);
+  }
+
+  void releaseAll() {
+    stickAt = stickTo = null;
+    act = false;
+  }
+
+  // ---- state of the picture ----
+  double t = 0, camX = 0, camY = 0, zoom = 1, _acc = 0, _shake = 0, _hudT = 0, _fireTick = 0, _smokeTick = 0, _ringR = 0, _toastT = 0;
+  String _toast = '';
+  int _frames = 0;
+  double _fpsT = 0, _worst = 0;
+  Size _size = Size.zero;
+  final List<_Part> _under = [], _over = [];
+  final Map<Res, _ResView> _rv = {};
+  final List<_Faller> _fallers = [];
+  final Map<Drop, _DropView> _dv = {};
+  final List<_Flyer> _flyers = [];
+  final List<_Text> _texts = [];
+  final Map<int, _Who> _who = {};
+  final Map<int, List<_Decor>> _decor = {};
+  late final Path _shore, _sand, _grass, _snow;
+  late final Paint _grassP, _sandP, _snowP;
+  late final ui.FragmentShader _water, _light;
+  final List<double> _fly = [];
+
+  @override
+  Future<void> onLoad() async {
+    await art.load();
+    _water = art.water.fragmentShader();
+    _light = art.light.fragmentShader();
+    _sandP = Paint()..shader = Art.tile(art.sand);
+    _grassP = Paint()..shader = Art.tile(art.grass);
+    _snowP = Paint()..shader = Art.tile(art.snow);
+    _buildGround();
+    final w = _Who()..x = me.x..y = me.y..px = me.x..py = me.y;
+    _who[me.id] = w;
+    camX = me.x;
+    camY = me.y;
+    for (var i = 0; i < 60 * 3; i++) {
+      _fly.add(_r.nextDouble());
+    }
+    ready = true;
+    artReady?.call();
+  }
+
+  static double _edge(double a) => drawnEdge(a, homeR);
+  static double _grassEdge(double a) => _edge(a) - 55 + 10 * math.sin(5 * a + .7) + 6 * math.sin(11 * a);
+  static Path _poly(double Function(double) f) =>
+      Path()..addPolygon([for (var i = 0; i < 240; i++) Offset(math.cos(i / 240 * tau) * f(i / 240 * tau), math.sin(i / 240 * tau) * f(i / 240 * tau))], true);
+
+  void _buildGround() {
+    _shore = _poly((a) => _edge(a) + 10);
+    _sand = _poly(_edge);
+    _grass = _poly(_grassEdge);
+    // the snow quarter: out along one wavy side, round the shore, back down the other side, round the inner edge
+    final pts = <Offset>[];
+    List<(double, double)> side(double sg) => [
+          for (var d = 300.0; d < homeR + 300; d += 30)
+            if (d >= snowIn(snowA + sg * snowHalf(d)) && d <= _edge(snowA + sg * snowHalf(d)) - 6) (snowA + sg * snowHalf(d), d)
+        ];
+    final r = side(1), l = side(-1);
+    Offset o(double a, double d) => Offset(math.cos(a) * d, math.sin(a) * d);
+    pts.addAll(r.map((e) => o(e.$1, e.$2)));
+    for (var i = 0; i <= 80; i++) {
+      final a = r.last.$1 + (l.last.$1 - r.last.$1) * i / 80;
+      pts.add(o(a, _edge(a) - 6));
+    }
+    pts.addAll(l.reversed.map((e) => o(e.$1, e.$2)));
+    for (var i = 0; i <= 40; i++) {
+      final a = l.first.$1 + (r.first.$1 - l.first.$1) * i / 40;
+      pts.add(o(a, snowIn(a)));
+    }
+    _snow = Path()..addPolygon(pts, true);
+    final rng = mulberry(7);
+    const cols = [Color(0xffffffff), Color(0xffff8aa0), Color(0xffffe066), Color(0xffa0c4ff)];
+    for (var i = 0; i < 3413; i++) {
+      final a = rng() * tau, d = math.sqrt(rng()) * (homeR - 110);
+      if (d < 90) continue;
+      final k = rng(), x = math.cos(a) * d, y = math.sin(a) * d, sn = inSnow(x, y);
+      var kind = k < .6 ? 0 : k < .85 ? 1 : 2;
+      if (sn && kind == 1) kind = 2; // no flowers in the snow
+      final s = .8 + rng() * .6, rot = (rng() - .5) * .4;
+      final col = sn ? (kind == 0 ? const Color(0xffdfe9f2) : const Color(0xffaab6c2)) : kind == 1 ? cols[i % 4] : const Color(0xffffffff);
+      _decor.putIfAbsent(World.cell(x, y), () => []).add(_Decor(kind, x, y, s, rot, col));
+    }
+  }
+
+  // ---- effects ----
+  double _rnd(double a, double b) => a + _r.nextDouble() * (b - a);
+  void _emit(List<_Part> l, double x, double y, double vx, double vy, double life, double s0, double s1, int col, double a, [double g = 0]) {
+    if (l.length < 260) l.add(_Part(art.glow, x, y, vx, vy, life, s0, s1, Color(0xff000000 | col), a, g));
+  }
+
+  void _burst(List<_Part> l, double x, double y, int n, int col, double speed, double size) {
+    for (var i = 0; i < n; i++) {
+      final a = _rnd(0, tau), v = _rnd(.3, 1) * speed;
+      _emit(l, x, y, math.cos(a) * v, math.sin(a) * v, _rnd(.3, .6), size, 0, col, 1);
+    }
+  }
+
+  void _events() {
+    for (final e in world.events) {
+      switch (e) {
+        case SwingEv(:final player, :final angle, :final tool):
+          final w = _who[player];
+          if (w != null) {
+            w.swingT = 0;
+            w.swingA = angle;
+            w.tool = tool;
+          }
+        case HitEv(:final res):
+          final v = _view(res);
+          v.shake = .32;
+          v.bar = 1.6;
+          if (res.kind.woody) {
+            _burst(_under, res.x, res.y - 30, 6, res.kind == ResKind.pine ? 0xf4f8ff : 0x6fcf6a, 90, .11);
+            _burst(_under, res.x, res.y - 6, 5, 0xb98349, 80, .09);
+          } else {
+            _burst(_under, res.x, res.y - 8, 8, res.kind == ResKind.gold ? 0xf2c443 : 0xc5cbd3, 130, .1);
+            _burst(_over, res.x, res.y - 10, 4, 0xfff59d, 90, .08);
+          }
+        case BreakEv(:final res, :final fromX):
+          if (res.kind == ResKind.bush) {
+            _burst(_under, res.x, res.y - 10, 8, 0x5fae3c, 110, .12);
+          } else {
+            _fallers.add(_Faller(res, res.kind, res.x >= fromX ? 1 : -1));
+          }
+          if (res.kind.rocky) {
+            _shake = math.max(_shake, .08);
+            _burst(_under, res.x, res.y - 8, 14, 0xaab0b8, 170, .16);
+          }
+        case PickupEv(:final drop, :final player):
+          _flyers.add(_Flyer(drop, player));
+          if (player == me.id) _float(me.x, me.y - 40, '+1', const Color(0xffffffff));
+        case ToastEv(:final text):
+          _toast = text;
+          _toastT = 2;
+      }
+    }
+    world.events.clear();
+  }
+
+  void _float(double x, double y, String s, Color c) {
+    if (_texts.length > 12) _texts.removeAt(0).p.dispose();
+    _texts.add(_Text(
+        TextPainter(textDirection: TextDirection.ltr, text: TextSpan(text: s, style: TextStyle(color: c, fontSize: 16, fontWeight: FontWeight.w800, shadows: const [Shadow(blurRadius: 3), Shadow(blurRadius: 3)])))..layout(),
+        x, y));
+  }
+
+  _ResView _view(Res r) => _rv.putIfAbsent(r, () => _ResView()..alive = r.hp > 0);
+
+  // ---- every frame ----
+  @override
+  void update(double dt) {
+    if (!ready) return;
+    if (dt > _worst) _worst = dt;
+    _frames++;
+    dt = math.min(dt, .1);
+    t += dt;
+    _readInput();
+    _acc += dt;
+    while (_acc >= 1 / 30) {
+      _acc -= 1 / 30;
+      for (final p in world.players) {
+        final w = _who[p.id]!;
+        w.px = p.x;
+        w.py = p.y;
+      }
+      world.tick(1 / 30);
+    }
+    _events();
+    final u = _acc * 30;
+    for (final p in world.players) {
+      final w = _who[p.id]!, ox = w.x, oy = w.y;
+      w.x = w.px + (p.x - w.px) * u; // between two steps of the rules, so 60 and 120 Hz screens stay smooth
+      w.y = w.py + (p.y - w.py) * u;
+      if (dt > 0) w.speed += (hypot(w.x - ox, w.y - oy) / dt - w.speed) * math.min(1, dt * 10);
+      final moving = w.speed > 8;
+      if (moving) w.walk += dt * _clamp(w.speed / 150, .7, 1.7);
+      if (w.swingT >= 0 && (w.swingT += dt) > .42) w.swingT = -1;
+      if (w.speed > 30 && (w.dust -= dt) <= 0) {
+        w.dust = .14;
+        _emit(_under, w.x, w.y + 8, _rnd(-8, 8), _rnd(-8, 4), .5, .12, .3, 0xd9c79a, .35);
+      }
+      final a = p.facing, cx = math.cos(a), sn = math.sin(a);
+      if (w.view == 'side' ? cx.abs() < sn.abs() * .8 : cx.abs() <= sn.abs() * 1.25) {
+        w.view = sn > 0 ? 'front' : 'back';
+      } else {
+        w.view = 'side';
+      }
+      w.flip = w.view == 'side' && cx > 0 ? -1 : 1;
+    }
+    final w = _who[me.id]!;
+    camX += (w.x - camX) * math.min(1, dt * 10);
+    camY += (w.y - camY) * math.min(1, dt * 10);
+    _shake = math.max(0, _shake - dt);
+    _stepEffects(dt);
+    if ((_toastT -= dt) < 0) _toast = '';
+    if ((_hudT -= dt) <= 0) {
+      _hudT = .1;
+      if (t - _fpsT >= 1) {
+        hud.value.fps = (_frames / (t - _fpsT)).round();
+        hud.value.slowest = (_worst * 1000).round();
+        _frames = 0;
+        _worst = 0;
+        _fpsT = t;
+      }
+      final phEnd = [daySec, daySec + duskSec, cycleSec][world.phase], old = hud.value;
+      hud.value = Hud()
+        ..fps = old.fps
+        ..slowest = old.slowest
+        ..act = world.actLabel(me)
+        ..toast = _toast
+        ..fuel = world.fuel.ceil()
+        ..fuelMax = fuelMax(world.fireLvl).round()
+        ..lvl = world.fireLvl
+        ..day = world.night
+        ..phase = world.phase
+        ..secsLeft = (phEnd - world.clock).ceil()
+        ..stamina = me.sta / Sta.max
+        ..tired = me.tired
+        ..bag = Map.of(me.bag);
+    }
+  }
+
+  void _stepEffects(double dt) {
+    for (final l in [_under, _over]) {
+      l.removeWhere((p) {
+        p.life -= dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += p.g * dt;
+        return p.life <= 0;
+      });
+    }
+    final lit = world.fuel > 0, k = world.fuel / fuelMax(world.fireLvl);
+    if (lit) {
+      _fireTick += dt * (20 + 40 * k);
+      while (_fireTick > 1) {
+        _fireTick--;
+        _emit(_over, _rnd(-8, 8), -2, _rnd(-14, 14), _rnd(-70, -35), _rnd(.6, 1.3), .08, .01, _r.nextBool() ? 0xffb347 : 0xffe08a, 1, -10);
+      }
+      final want = campR(world.fireLvl);
+      if (_ringR == 0) _ringR = want;
+      _ringR += (want - _ringR) * math.min(1, dt * 2.5);
+    }
+    _smokeTick += dt * (lit ? 4 : 9);
+    while (_smokeTick > 1) {
+      _smokeTick--;
+      _emit(_under, _rnd(-6, 6), -14, _rnd(-6, 6), _rnd(-26, -14), 2.2, .25, .9, 0x505050, lit ? .22 : .35);
+    }
+    for (final e in _rv.entries) {
+      final v = e.value, alive = e.key.hp > 0;
+      v.shake = math.max(0, v.shake - dt);
+      v.bar = math.max(0, v.bar - dt);
+      if (alive && !v.alive) v.pop = 0;
+      v.alive = alive;
+      v.pop = math.min(1, v.pop + dt * 2.5);
+    }
+    _rv.removeWhere((r, v) => r.hp >= r.kind.hp && v.pop >= 1 && v.shake <= 0 && v.bar <= 0);
+    _fallers.removeWhere((f) {
+      f.t += dt;
+      if (f.kind.woody && f.t > .85 && !f.landed) {
+        f.landed = true;
+        _shake = math.max(_shake, .22);
+        final x = f.res.x + f.dir * 70;
+        for (var i = 0; i < 12; i++) {
+          _emit(_under, x + _rnd(-30, 30), f.res.y + _rnd(-6, 10), _rnd(-60, 60), _rnd(-40, 10), _rnd(.5, .9), .2, .5, 0xd9c79a, .5);
+        }
+        _burst(_under, x, f.res.y - 10, 10, 0x5fbf5a, 120, .13);
+      }
+      return f.t > (f.kind.woody ? 1.55 : .38);
+    });
+    for (final d in world.drops) {
+      (_dv[d] ??= _DropView(_rnd(0, tau))).t += dt;
+    }
+    if (_dv.length > world.drops.length) {
+      final live = world.drops.toSet();
+      _dv.removeWhere((d, _) => !live.contains(d));
+    }
+    _flyers.removeWhere((f) => (f.t += dt) > .2);
+    _texts.removeWhere((x) {
+      x.life -= dt;
+      x.y -= dt * 34;
+      if (x.life <= 0) x.p.dispose();
+      return x.life <= 0;
+    });
+  }
+
+  @override
+  void onGameResize(Vector2 size) {
+    super.onGameResize(size);
+    _size = Size(size.x, size.y);
+  }
+
+  static double darkness(double c) => c < 5 ? .74 * (1 - c / 5) : c < 90 ? 0 : c < 120 ? .74 * (c - 90) / 30 : .74;
+
+  final Paint _img = Paint()..filterQuality = FilterQuality.medium;
+
+  /// Draws a picture with its anchor (ax, ay: 0..1) at the canvas origin.
+  void _pic(Canvas c, ui.Image im, double w, double h, double ax, double ay, [Paint? p]) =>
+      c.drawImageRect(im, Rect.fromLTWH(0, 0, im.width * 1.0, im.height * 1.0), Rect.fromLTWH(-w * ax, -h * ay, w, h), p ?? _img);
+
+  void _shadowAt(Canvas c, double x, double y, double sx, double sy) => c.drawImageRect(art.shadow, const Rect.fromLTWH(0, 0, 64, 64), Rect.fromCenter(center: Offset(x, y), width: 64 * sx, height: 64 * sy), _img);
+
+  @override
+  void render(Canvas c) {
+    if (!ready || _size.isEmpty) return;
+    final w = _size.width, h = _size.height;
+    zoom = math.min(w, h) / 620 * userZoom;
+    final sx = _shake > 0 ? _rnd(-1, 1) * _shake * 18 : 0.0, sy = _shake > 0 ? _rnd(-1, 1) * _shake * 18 : 0.0;
+    final hw = w / zoom / 2, hh = h / zoom / 2, full = Offset.zero & _size, camD = hypot(camX, camY);
+    if (camD + hypot(hw, hh) > homeR - 60) {
+      // the sea is only worked out when some of it is on screen
+      _water
+        ..setFloat(0, w)
+        ..setFloat(1, h)
+        ..setFloat(2, camX)
+        ..setFloat(3, camY)
+        ..setFloat(4, zoom)
+        ..setFloat(5, t)
+        ..setFloat(6, homeR);
+      c.drawRect(full, Paint()..shader = _water);
+    }
+    void cam() {
+      c.save();
+      c.translate(w / 2 + sx, h / 2 + sy);
+      c.scale(zoom);
+      c.translate(-camX, -camY);
+    }
+
+    cam();
+    _ground(c, hw, hh, camD);
+    _atlas(c, _under, false);
+    _entities(c, hw, hh);
+    c.restore();
+    _night(c, w, h);
+    cam();
+    _fire(c);
+    _atlas(c, _over, true);
+    _fireflies(c, hw, hh);
+    for (final x in _texts) {
+      c.save();
+      c.translate(x.x, x.y);
+      if (x.life < .5) c.scale(x.life * 2);
+      x.p.paint(c, Offset(-x.p.width / 2, -x.p.height / 2));
+      c.restore();
+    }
+    c.restore();
+    _homeArrow(c, w, h);
+    _stick(c);
+  }
+
+  void _ground(Canvas c, double hw, double hh, double camD) {
+    final view = Rect.fromCenter(center: Offset(camX, camY), width: hw * 2 + 60, height: hh * 2 + 60), far = camD + hypot(hw, hh) + 60;
+    c.save();
+    c.clipRect(view);
+    if (far < homeR - 120) {
+      c.drawRect(view, _grassP); // well inland: no coastline to cut out
+    } else {
+      c.drawPath(_shore, Paint()..color = const Color(0x809d8c58));
+      c.drawPath(_sand, _sandP);
+      c.drawPath(_grass, _grassP);
+      c.drawPath(_grass, Paint()..style = PaintingStyle.stroke..strokeWidth = 10..color = const Color(0x5925552a));
+    }
+    if (camY - hh < -300) {
+      c.drawPath(_snow, _snowP);
+      c.drawPath(_snow, Paint()..style = PaintingStyle.stroke..strokeWidth = 12..color = const Color(0x59ffffff));
+    }
+    c.restore();
+    c.drawCircle(Offset.zero, 78, Paint()..color = const Color(0x805e4526));
+    c.drawCircle(Offset.zero, 46, Paint()..color = const Color(0x8c3d2c17));
+    // grass tufts, flowers and pebbles: one batch per kind
+    final tr = [<RSTransform>[], <RSTransform>[], <RSTransform>[]], cl = [<Color>[], <Color>[], <Color>[]];
+    final imgs = [art.tuft, art.flower, art.pebble];
+    final rx = (hw / World.cellSize).ceil(), ry = (hh / World.cellSize).ceil(), cx = (camX / World.cellSize).floor(), cy = (camY / World.cellSize).floor();
+    for (var i = -rx; i <= rx; i++) {
+      for (var j = -ry; j <= ry; j++) {
+        for (final d in _decor[(cx + i) * 100003 + cy + j] ?? const <_Decor>[]) {
+          final im = imgs[d.kind];
+          tr[d.kind].add(RSTransform.fromComponents(rotation: d.rot, scale: d.s / 2, anchorX: im.width / 2, anchorY: im.height * .9, translateX: d.x, translateY: d.y));
+          cl[d.kind].add(d.col);
+        }
+      }
+    }
+    for (var k = 0; k < 3; k++) {
+      if (tr[k].isEmpty) continue;
+      final im = imgs[k], rect = Rect.fromLTWH(0, 0, im.width * 1.0, im.height * 1.0);
+      c.drawAtlas(im, tr[k], List.filled(tr[k].length, rect), cl[k], BlendMode.modulate, null, _img);
+    }
+  }
+
+  void _atlas(Canvas c, List<_Part> l, bool add) {
+    if (l.isEmpty) return;
+    final tr = <RSTransform>[], cl = <Color>[];
+    for (final p in l) {
+      final k = 1 - p.life / p.max, s = math.max(.001, p.s0 + (p.s1 - p.s0) * k);
+      tr.add(RSTransform.fromComponents(rotation: 0, scale: s, anchorX: 64, anchorY: 64, translateX: p.x, translateY: p.y));
+      cl.add(p.col.withValues(alpha: p.a0 * (1 - k)));
+    }
+    c.drawAtlas(art.glow, tr, List.filled(tr.length, const Rect.fromLTWH(0, 0, 128, 128)), cl, BlendMode.modulate, null, add ? (Paint()..blendMode = BlendMode.plus) : Paint());
+  }
+
+  static const _resArt = {
+    // picture, width or height on screen, anchor y, shadow
+    ResKind.tree: ('tree', 0.0, 98.0, .97, 1.7, .8), ResKind.pine: ('pine', 0.0, 120.0, .97, 1.6, .75), ResKind.rock: ('rock', 46.0, 0.0, .9, 1.1, .6),
+    ResKind.gold: ('gold_ore', 46.0, 0.0, .9, 1.1, .6), ResKind.bush: ('berry_bush', 44.0, 0.0, .92, 1.0, .5),
+  };
+
+  (ui.Image, double, double, double) _resSize(Res r, ResKind k) {
+    final a = _resArt[k]!, im = art.spr[a.$1]!, v = k.woody ? 1 + (r.x.abs().floor() % 5) * .045 : 1.0;
+    final s = (a.$2 > 0 ? a.$2 / im.width : a.$3 / im.height) * v;
+    return (im, im.width * s, im.height * s, a.$4);
+  }
+
+  void _entities(Canvas c, double hw, double hh) {
+    final items = <_Item>[], rx = (hw / World.cellSize).ceil() + 1, ry = (hh / World.cellSize).ceil() + 1;
+    for (final r in world.resNear(camX, camY, math.max(rx, ry))) {
+      if (r.hp <= 0 || (r.x - camX).abs() > hw + 90 || r.y - camY > hh + 150 || camY - r.y > hh + 60) continue;
+      final sh = _resArt[r.kind]!;
+      _shadowAt(c, r.x, r.y + 4, sh.$5, sh.$6); // shadows first: they lie under everything
+      items.add(_Item(r.y, (c) => _drawRes(c, r)));
+    }
+    for (final d in world.drops) {
+      items.add(_Item(d.y, (c) => _drawDrop(c, d)));
+    }
+    for (final f in _flyers) {
+      items.add(_Item(1e9, (c) => _drawFlyer(c, f)));
+    }
+    for (final f in _fallers) {
+      items.add(_Item(f.res.y, (c) => _drawFaller(c, f)));
+    }
+    final pit = art.spr['campfire']!;
+    items.add(_Item(0, (c) {
+      c.save();
+      c.translate(0, 4);
+      _pic(c, pit, 84, 84.0 * pit.height / pit.width, .5, .5);
+      c.restore();
+    }));
+    for (final p in world.players) {
+      items.add(_Item(_who[p.id]!.y, (c) => _drawPlayer(c, p)));
+    }
+    items.sort((a, b) => a.y.compareTo(b.y));
+    for (final i in items) {
+      i.draw(c);
+    }
+  }
+
+  void _drawRes(Canvas c, Res r) {
+    final (im, w, h, ay) = _resSize(r, r.kind);
+    final v = _rv[r];
+    c.save();
+    c.translate(r.x, r.y);
+    var skew = 0.0;
+    if (v != null && v.shake > 0) {
+      final s = math.sin(t * 55) * v.shake;
+      c.translate(s * 3, s.abs() * -1.2);
+      skew = s * .22;
+    } else if (r.kind.woody) {
+      skew = math.sin(t * 1.3 + r.x) * .035 + math.sin(t * 3.1 + r.x) * .01;
+    } else if (r.kind == ResKind.bush) {
+      skew = math.sin(t * 2 + r.x) * .02;
+    }
+    if (skew != 0) c.skew(-skew, 0);
+    if (v != null && v.pop < 1) c.scale(.2 + .8 * (1 - math.pow(1 - v.pop, 3)));
+    _pic(c, im, w, h, .5, ay);
+    c.restore();
+    if (v != null && v.bar > 0 && r.hp < r.kind.hp) {
+      final n = r.kind.hp.round(), tot = n * 9.0 + (n - 1) * 3, y = r.y - h * ay - 14;
+      c.drawRRect(RRect.fromLTRBR(r.x - tot / 2 - 3, y - 3, r.x + tot / 2 + 3, y + 8, const Radius.circular(4)), Paint()..color = const Color(0x8c000000));
+      for (var i = 0; i < n; i++) {
+        final x = r.x - tot / 2 + i * 12;
+        c.drawRRect(RRect.fromLTRBR(x, y, x + 9, y + 5, const Radius.circular(2)), Paint()..color = Color(i < r.hp ? (r.kind.woody ? 0xff7bd37b : r.kind == ResKind.gold ? 0xffffd54f : 0xffcfd8dc) : 0xff444444));
+      }
+    }
+  }
+
+  void _drawFaller(Canvas c, _Faller f) {
+    final (im, w, h, ay) = _resSize(f.res, f.kind);
+    c.save();
+    c.translate(f.res.x, f.res.y);
+    var a = 1.0;
+    if (f.kind.woody) {
+      final u = math.min(1.0, f.t / .85);
+      a = _clamp(1 - math.max(0, (f.t - .85) / .7 - .35) / .65, 0, 1);
+      c.rotate(f.dir * 1.5 * math.pow(u, 2.3));
+    } else {
+      final u = f.t / .38;
+      a = _clamp(1 - u, 0, 1);
+      c.scale(math.max(.01, 1 - u * .9));
+    }
+    _pic(c, im, w, h, .5, ay, Paint()..filterQuality = FilterQuality.medium..color = Color.fromRGBO(255, 255, 255, a));
+    c.restore();
+  }
+
+  void _drawDrop(Canvas c, Drop d) {
+    final v = _dv[d], im = art.drops[d.kind]!, e = v?.t ?? 0, u = math.min(1.0, e / .35), hop = math.sin(u * math.pi) * 26 * (1 - u * .3);
+    _shadowAt(c, d.x, d.y + 4, .6, .35);
+    c.save();
+    c.translate(d.x, d.y - hop + (u >= 1 ? math.sin(t * 3 + (v?.ph ?? 0)) * 1.2 : 0));
+    c.scale(.85 * (.3 + .7 * math.min(1, u * 1.6)));
+    _pic(c, im, im.width / 2, im.height / 2, .5, .5);
+    c.restore();
+  }
+
+  void _drawFlyer(Canvas c, _Flyer f) {
+    final w = _who[f.pid], u = math.min(1.0, f.t / .2), im = art.drops[f.d.kind]!;
+    if (w == null) return;
+    c.save();
+    c.translate(f.d.x + (w.x - f.d.x) * u * u, f.d.y + (w.y - f.d.y) * u * u - math.sin(u * math.pi) * 14);
+    c.scale(1 - .6 * u);
+    _pic(c, im, im.width / 2, im.height / 2, .5, .5);
+    c.restore();
+  }
+
+  void _drawPlayer(Canvas c, Player p) {
+    final w = _who[p.id]!, im = art.spr['cls_${p.cls.id}_${w.view}']!, h = 44.0, k = h / im.height, moving = w.speed > 8;
+    _shadowAt(c, w.x, w.y + 8, .8, .5);
+    var lift = 0.0, rock = 0.0, sy = 1.0, sx = 1.0;
+    if (moving) {
+      final b = math.sin(w.walk * 10).abs();
+      lift = b * h * .06;
+      rock = math.sin(w.walk * 10) * .06;
+      sy = 1 - .03 * b;
+    } else {
+      final b = math.sin(t * 2.4);
+      sy = 1 + .025 * b;
+      sx = 1 - .015 * b;
+    }
+    void tool() {
+      if (w.swingT < 0 || w.tool.isEmpty) return;
+      final ti = art.spr[w.tool]!, s = w.swingT; // wind-up back, fast strike, recover
+      final off = s < .14 ? -1.1 * (s / .14) : s < .22 ? -1.1 + 1.9 * ((s - .14) / .08) : .8 * (1 - (s - .22) / .2);
+      c.save();
+      c.translate(w.x + math.cos(w.swingA) * 6, w.y + math.sin(w.swingA) * 6 + 10 - h * .42);
+      c.rotate(w.swingA + off);
+      _pic(c, ti, 46, 46.0 * ti.height / ti.width, .1, .55);
+      c.restore();
+    }
+
+    if (w.view == 'back') tool();
+    c.save();
+    c.translate(w.x, w.y + 10 - lift);
+    c.rotate(w.view == 'side' ? rock * -w.flip : rock * .5);
+    c.scale(w.flip * sx, sy);
+    _pic(c, im, im.width * k, h, .5, .98);
+    c.restore();
+    if (w.view != 'back') tool();
+    if (p == me && (p.sta < Sta.max * .99 || p.tired)) {
+      final f = p.sta / Sta.max, y = w.y - 44;
+      c.drawRRect(RRect.fromLTRBR(w.x - 17, y, w.x + 17, y + 5, const Radius.circular(2)), Paint()..color = const Color(0x8c000000));
+      c.drawRRect(RRect.fromLTRBR(w.x - 16, y + 1, w.x - 16 + 32 * f, y + 4, const Radius.circular(1.5)), Paint()..color = Color(p.tired ? (math.sin(t * 12) > 0 ? 0xffff5252 : 0xffb71c1c) : f < .3 ? 0xffffb74d : 0xffffee58));
+    }
+  }
+
+  void _night(Canvas c, double w, double h) {
+    final k = world.clock, d = darkness(k);
+    if (d <= .005) return;
+    var col = const Color(0xff0a0e2e);
+    var al = d;
+    if (k >= 90 && k < 120) {
+      final u = (k - 90) / 30; // dusk: orange first, then blue
+      col = Color.lerp(const Color(0xffff8c46), col, math.pow(u, .7).toDouble())!;
+      al = .12 + (d - .12) * u;
+    }
+    _light
+      ..setFloat(0, col.r)
+      ..setFloat(1, col.g)
+      ..setFloat(2, col.b)
+      ..setFloat(3, al);
+    var n = 0;
+    void lamp(double x, double y, double r, double s) {
+      if (n >= 10) return;
+      _light
+        ..setFloat(4 + n * 4, w / 2 + (x - camX) * zoom)
+        ..setFloat(5 + n * 4, h / 2 + (y - camY) * zoom)
+        ..setFloat(6 + n * 4, r * zoom)
+        ..setFloat(7 + n * 4, s);
+      n++;
+    }
+
+    if (world.fuel > 0) lamp(0, 0, campR(world.fireLvl) * 1.25 * (1 + math.sin(t * 13) * .012), 1);
+    for (final p in world.players) {
+      lamp(_who[p.id]!.x, _who[p.id]!.y, p.cls.light, 1);
+    }
+    while (n < 10) {
+      lamp(0, 0, 0, 0);
+    }
+    c.drawRect(Offset.zero & _size, Paint()..shader = _light);
+  }
+
+  void _fire(Canvas c) {
+    if (world.fuel <= 0 || hypot(camX, camY) > 2200) return;
+    final k = _clamp(world.fuel / fuelMax(world.fireLvl), 0, 1), fl = 1 + math.sin(t * 17) * .06 + math.sin(t * 29) * .04;
+    Paint add(Color col) => Paint()..blendMode = BlendMode.plus..colorFilter = ColorFilter.mode(col, BlendMode.modulate)..filterQuality = FilterQuality.low;
+    c.drawImageRect(art.ring, const Rect.fromLTWH(0, 0, 256, 256), Rect.fromCircle(center: Offset.zero, radius: _ringR), add(Color.fromRGBO(255, 194, 102, .35 + math.sin(t * 2) * .08)));
+    c.drawImageRect(art.glow, const Rect.fromLTWH(0, 0, 128, 128), Rect.fromCircle(center: const Offset(0, -6), radius: 64 * (1.6 + k * 1.4) * fl), add(const Color.fromRGBO(255, 138, 48, .55)));
+    for (var i = 0; i < 3; i++) {
+      final s = (.5 + .5 * k) * (1 - i * .22) * fl;
+      c.save();
+      c.translate((i - 1) * 4.0, 6);
+      c.rotate(math.sin(t * (6 + i * 2) + i) * .08);
+      c.scale(s * (1 + math.sin(t * (9 + i * 3) + i) * .08), s * (1 + math.sin(t * (13 + i * 4) + i * 2) * .14));
+      _pic(c, art.flame, 64, 96, .5, .9, Paint()..blendMode = BlendMode.plus);
+      c.restore();
+    }
+  }
+
+  void _fireflies(Canvas c, double hw, double hh) {
+    final nk = darkness(world.clock) / .74;
+    if (nk < .1) return;
+    final tr = <RSTransform>[], cl = <Color>[];
+    for (var i = 0; i < _fly.length ~/ 3; i++) {
+      final ph = _fly[i * 3 + 2] * tau, x = camX + (_fly[i * 3] * 2 - 1) * hw + math.sin(t * .6 + ph) * 40, y = camY + (_fly[i * 3 + 1] * 2 - 1) * hh + math.cos(t * .5 + ph) * 30;
+      if (hypot(x, y) > homeR - 30) continue; // only over land
+      tr.add(RSTransform.fromComponents(rotation: 0, scale: .14, anchorX: 64, anchorY: 64, translateX: x, translateY: y));
+      cl.add(const Color(0xffd8ff6a).withValues(alpha: nk * (.4 + .6 * math.sin(t * 1.7 + ph).abs())));
+    }
+    if (tr.isNotEmpty) c.drawAtlas(art.glow, tr, List.filled(tr.length, const Rect.fromLTWH(0, 0, 128, 128)), cl, BlendMode.modulate, null, Paint()..blendMode = BlendMode.plus);
+  }
+
+  /// An arrow at the edge of the screen pointing back to the fire.
+  void _homeArrow(Canvas c, double w, double h) {
+    final x = -camX * zoom, y = -camY * zoom;
+    if (x.abs() < w / 2 && y.abs() < h / 2) return;
+    final a = math.atan2(y, x), k = math.min((w / 2 - 46) / math.max(.001, math.cos(a).abs()), (h / 2 - 160) / math.max(.001, math.sin(a).abs()));
+    c.save();
+    c.translate(w / 2 + math.cos(a) * k, h / 2 + math.sin(a) * k);
+    c.drawCircle(Offset.zero, 17, Paint()..color = const Color(0xa6000000));
+    c.rotate(a);
+    c.drawPath(Path()..addPolygon(const [Offset(12, 0), Offset(-6, -9), Offset(-2, 0), Offset(-6, 9)], true), Paint()..color = Color(world.fuel > 0 ? 0xffffa040 : 0xff9e9e9e));
+    c.restore();
+  }
+
+  void _stick(Canvas c) {
+    final a = stickAt, b = stickTo;
+    if (a == null || b == null) return;
+    final d = b - a, m = math.min(100.0, d.distance), k = d.distance == 0 ? a : a + d / d.distance * m;
+    c.drawCircle(a, 63, Paint()..color = const Color(0x33ffffff));
+    c.drawCircle(a, 63, Paint()..style = PaintingStyle.stroke..strokeWidth = 2..color = const Color(0x66ffffff));
+    c.drawCircle(k, 26, Paint()..color = m > 63 ? const Color(0xd0ffb74d) : const Color(0x99ffffff));
+  }
+}

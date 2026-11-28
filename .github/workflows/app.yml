@@ -1,0 +1,58 @@
+name: Phone app
+# The native app in app/ (Flutter). Runs when it changes: tests the rules, builds an installable Android test APK, and checks that the iPhone version compiles.
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/app.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  FLUTTER_VERSION: 3.50.1
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install Flutter
+        working-directory: .
+        run: |
+          git clone -q --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter config --no-analytics && flutter pub get
+      - run: flutter analyze
+      - name: The app's islands still match the website's
+        run: node tool/parity.js && git diff --exit-code test/parity.json
+      - run: flutter test
+      - run: flutter build apk --release --build-number=${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: island-night-test-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flutter
+        working-directory: .
+        run: |
+          git clone -q --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter config --no-analytics && flutter pub get
+      - name: Compile for iPhone (unsigned - TestFlight signing comes with the Apple account setup)
+        run: flutter build ios --release --no-codesign

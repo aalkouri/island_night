@@ -1,0 +1,23 @@
+name: islandnight
+description: "Island Night, the phone game (Android and iPhone)."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flame: ^1.38.2
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    - assets/sprites/
+  shaders:
+    - shaders/water.frag
+    - shaders/light.frag

@@ -1,0 +1,120 @@
+// Pictures: the sprites shared with the website, plus the few textures drawn in code (ground tiles, glow, pickups).
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
+import '../sim/shapes.dart';
+import '../sim/world.dart';
+
+class Art {
+  final Map<String, ui.Image> spr = {};
+  late ui.Image glow, shadow, ring, grass, sand, snow, tuft, flower, pebble, flame;
+  late Map<DropKind, ui.Image> drops;
+  late ui.FragmentProgram water, light;
+
+  static const names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'cls_forester_front', 'cls_forester_side', 'cls_forester_back', 'axe', 'pick'];
+
+  Future<void> load() async {
+    for (final n in names) {
+      final d = await rootBundle.load('assets/sprites/$n.webp');
+      final codec = await ui.instantiateImageCodec(d.buffer.asUint8List(d.offsetInBytes, d.lengthInBytes));
+      spr[n] = (await codec.getNextFrame()).image;
+    }
+    water = await ui.FragmentProgram.fromAsset('shaders/water.frag');
+    light = await ui.FragmentProgram.fromAsset('shaders/light.frag');
+    const w = Color(0xffffffff);
+    glow = await _radial(128, [w, w.withValues(alpha: .4), w.withValues(alpha: 0)], [0, .35, 1]);
+    const k = Color(0xff000000);
+    shadow = await _radial(64, [k.withValues(alpha: .55), k.withValues(alpha: .3), k.withValues(alpha: 0)], [0, .6, 1]);
+    ring = await _radial(256, [w.withValues(alpha: 0), w.withValues(alpha: 0), w.withValues(alpha: .55), w.withValues(alpha: 0)], [0, .86, .96, 1]);
+    grass = await _noise(0xff3d7a3a, [0xff4a9244, 0xff2f6a30, 0xff52a04a, 0xff357233], [0xff6cbb5d, 0xff2a5e2b, 0xff8fd070], 1);
+    sand = await _noise(0xffdccb90, [0xffe8d9a2, 0xffcdb97c, 0xffd5c284], [0xfff0e4b4, 0xffbfa96c], 2);
+    snow = await _noise(0xffe6eef5, [0xfff4f8fc, 0xffd9e4ee, 0xffedf3f8], [0xffffffff, 0xffc9d8e6], 3);
+    tuft = await _draw(20, 18, (c) {
+      for (final (x, lean, col) in [(5.0, -3.0, 0xff3f8a3c), (10.0, 0.0, 0xff6cbb5d), (15.0, 3.0, 0xff4a9a44)]) {
+        c.drawPath(Path()..moveTo(x - 2, 17)..quadraticBezierTo(x, 9, x + lean, 1)..quadraticBezierTo(x + 2, 10, x + 2, 17)..close(), Paint()..color = Color(col));
+      }
+    });
+    flower = await _draw(16, 18, (c) {
+      c.drawRect(const Rect.fromLTWH(7, 8, 2, 10), Paint()..color = const Color(0xff3f8a3c));
+      for (var i = 0; i < 5; i++) {
+        final a = i / 5 * tau;
+        c.drawCircle(Offset(8 + math.cos(a) * 3.6, 6 + math.sin(a) * 3.6), 2.8, Paint()..color = w);
+      }
+      c.drawCircle(const Offset(8, 6), 2.2, Paint()..color = const Color(0xffffc94d));
+    });
+    pebble = await _draw(16, 12, (c) {
+      c.drawOval(const Rect.fromLTWH(1, 4, 14, 8), Paint()..color = const Color(0xff757b83));
+      c.drawOval(const Rect.fromLTWH(2, 3, 11, 6), Paint()..color = const Color(0xffa4abb3));
+    });
+    flame = await _draw(64, 96, (c) {
+      Path p(double k) => Path()
+        ..moveTo(32, 96 - 90 * k)
+        ..cubicTo(40 + 10 * k, 50, 32 + 28 * k, 62, 32 + 20 * k, 82)
+        ..cubicTo(32 + 12 * k, 94, 32 - 12 * k, 94, 32 - 20 * k, 82)
+        ..cubicTo(32 - 28 * k, 62, 26 - 6 * k, 56, 32, 96 - 90 * k);
+      c.drawPath(p(1), Paint()..color = const Color(0xb3ff5a14)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+      c.drawPath(p(.75), Paint()..color = const Color(0xccff9a2a)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
+      c.drawPath(p(.45), Paint()..color = const Color(0xe6ffe08a)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5));
+    });
+    drops = {
+      DropKind.wood: await _draw(32, 20, (c) {
+        c.drawRRect(RRect.fromLTRBR(2, 4, 30, 16, const Radius.circular(6)), Paint()..color = const Color(0xff6b4423));
+        c.drawRRect(RRect.fromLTRBR(3, 5, 28, 9, const Radius.circular(3)), Paint()..color = const Color(0xff8a5a30));
+        c.drawOval(const Rect.fromLTWH(24, 4, 7, 12), Paint()..color = const Color(0xffd9ad74));
+        c.drawOval(const Rect.fromLTWH(26, 7, 3, 6), Paint()..color = const Color(0xffa87a45));
+      }),
+      DropKind.stone: await _draw(28, 24, (c) {
+        c.drawPath(Path()..addPolygon(const [Offset(3, 18), Offset(6, 7), Offset(15, 2), Offset(25, 9), Offset(24, 20), Offset(10, 22)], true), Paint()..color = const Color(0xff6b7078));
+        c.drawPath(Path()..addPolygon(const [Offset(6, 7), Offset(15, 2), Offset(25, 9), Offset(14, 13)], true), Paint()..color = const Color(0xffa9b0b9));
+      }),
+      DropKind.gold: await _draw(28, 24, (c) {
+        c.drawPath(Path()..addPolygon(const [Offset(3, 18), Offset(6, 7), Offset(15, 2), Offset(25, 9), Offset(24, 20), Offset(10, 22)], true), Paint()..color = const Color(0xffb8860b));
+        c.drawPath(Path()..addPolygon(const [Offset(6, 7), Offset(15, 2), Offset(25, 9), Offset(14, 13)], true), Paint()..color = const Color(0xffffe082));
+      }),
+      DropKind.food: await _draw(22, 24, (c) {
+        c.drawPath(Path()..moveTo(3, 9)..quadraticBezierTo(2, 18, 11, 23)..quadraticBezierTo(20, 18, 19, 9)..quadraticBezierTo(11, 3, 3, 9)..close(), Paint()..color = const Color(0xffe53935));
+        c.drawPath(Path()..addPolygon(const [Offset(4, 7), Offset(11, 2), Offset(18, 7), Offset(11, 10)], true), Paint()..color = const Color(0xff43a047));
+        for (final o in const [Offset(8, 13), Offset(14, 13), Offset(11, 18)]) {
+          c.drawCircle(o, 1, Paint()..color = const Color(0xffffe082));
+        }
+      }),
+    };
+  }
+
+  static Future<ui.Image> _draw(int w, int h, void Function(Canvas) f) async {
+    final rec = ui.PictureRecorder(), c = Canvas(rec);
+    c.scale(2); // twice the size it is shown at, so it stays sharp
+    f(c);
+    return rec.endRecording().toImage(w * 2, h * 2);
+  }
+
+  static Future<ui.Image> _radial(int size, List<Color> cols, List<double> stops) {
+    final rec = ui.PictureRecorder(), c = Canvas(rec), h = size / 2;
+    c.drawRect(Rect.fromLTWH(0, 0, size * 1.0, size * 1.0), Paint()..shader = ui.Gradient.radial(Offset(h, h), h, cols, stops));
+    return rec.endRecording().toImage(size, size);
+  }
+
+  /// A 256 px ground tile that repeats without seams (noiseTile in game.js).
+  static Future<ui.Image> _noise(int base, List<int> cols, List<int> blades, int seed) {
+    final rnd = mulberry(seed * 7919), rec = ui.PictureRecorder(), c = Canvas(rec);
+    c.drawRect(const Rect.fromLTWH(0, 0, 256, 256), Paint()..color = Color(base));
+    for (var i = 0; i < 700; i++) {
+      final x = rnd() * 256, y = rnd() * 256, r = 6 + rnd() * 18, p = Paint()..color = Color(cols[i % cols.length]).withValues(alpha: .28);
+      for (final dx in const [-256.0, 0.0, 256.0]) {
+        for (final dy in const [-256.0, 0.0, 256.0]) {
+          if (x + dx + r < 0 || x + dx - r > 256 || y + dy + r < 0 || y + dy - r > 256) continue;
+          c.drawCircle(Offset(x + dx, y + dy), r, p);
+        }
+      }
+    }
+    for (var i = 0; i < 1100; i++) {
+      final x = rnd() * 256, y = rnd() * 256, h = 3 + rnd() * 4;
+      c.drawLine(Offset(x, y), Offset(x + rnd() * 4 - 2, y - h), Paint()..color = Color(blades[i % blades.length]).withValues(alpha: .5)..strokeWidth = 1.2);
+    }
+    return rec.endRecording().toImage(256, 256);
+  }
+
+  static ui.ImageShader tile(ui.Image i) => ui.ImageShader(i, TileMode.repeated, TileMode.repeated, Float64List.fromList([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), filterQuality: FilterQuality.low);
+}
