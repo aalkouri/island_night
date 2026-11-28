@@ -12,8 +12,8 @@ A native app (Flutter + Flame, Dart). The game runs on the phone; nothing in her
 
 ## Stages
 1. **Done:** home island, walking and running, gathering, campfire, day and night, lighting and sea.
-2. Enemies, combat, crafting, building, classes.
-3. Outer islands, boats, villages, traders, cabins, map, sound, saving on the phone.
+2. **Fighting done:** attack and aiming, health and game over, aliens, spitters, brutes, the Charger, raids, wolves, boars, rabbits, penguins. Also done: the map and all sounds made so far (`lib/game/synth.dart`, no sound files). **To do:** crafting, building, cooking, classes.
+3. Outer islands, boats, villages, traders, cabins, saving on the phone.
 4. Accounts, database, cloud saves (a separate small service).
 5. Co-op: one phone hosts, the server relays.
 6. Google Play and App Store.

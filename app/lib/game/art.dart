@@ -13,9 +13,13 @@ class Art {
   late Map<DropKind, ui.Image> drops;
   late ui.FragmentProgram water, light;
 
-  static const names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'cls_forester_front', 'cls_forester_side', 'cls_forester_back', 'axe', 'pick'];
+  static final names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'cls_forester_front', 'cls_forester_side', 'cls_forester_back', 'axe', 'pick', 'sword',
+    for (final n in ['alien', 'spitter', 'brute', 'charger', 'villager', 'wolf', 'boar', 'rabbit', 'penguin']) ...['${n}_front', '${n}_side', '${n}_back'],
+  ];
+  bool _loaded = false;
 
   Future<void> load() async {
+    if (_loaded) return;
     for (final n in names) {
       final d = await rootBundle.load('assets/sprites/$n.webp');
       final codec = await ui.instantiateImageCodec(d.buffer.asUint8List(d.offsetInBytes, d.lengthInBytes));
@@ -80,7 +84,26 @@ class Art {
           c.drawCircle(o, 1, Paint()..color = const Color(0xffffe082));
         }
       }),
+      DropKind.meat: await _draw(28, 22, (c) {
+        c.drawOval(const Rect.fromLTWH(2, 3, 24, 17), Paint()..color = const Color(0xff9c2f2f));
+        c.drawOval(const Rect.fromLTWH(4, 3, 20, 13), Paint()..color = const Color(0xffd65a52));
+        c.drawOval(const Rect.fromLTWH(8, 6, 8, 5), Paint()..color = const Color(0xfff6dcc8));
+      }),
+      DropKind.pelt: await _draw(30, 26, (c) {
+        c.drawPath(Path()..addPolygon(const [Offset(4, 3), Offset(11, 6), Offset(19, 6), Offset(26, 3), Offset(24, 12), Offset(28, 22), Offset(20, 19), Offset(15, 25), Offset(10, 19), Offset(2, 22), Offset(6, 12)], true), Paint()..color = const Color(0xff7d8791));
+        c.drawOval(const Rect.fromLTWH(9, 8, 12, 11), Paint()..color = const Color(0xffa9b3bd));
+      }),
+      DropKind.foot: await _draw(16, 26, (c) {
+        c.drawRRect(RRect.fromLTRBR(4, 2, 12, 22, const Radius.circular(4)), Paint()..color = const Color(0xffe6d3b8));
+        c.drawOval(const Rect.fromLTWH(2, 15, 12, 10), Paint()..color = const Color(0xfff6e9d4));
+        c.drawRect(const Rect.fromLTWH(4, 2, 8, 4), Paint()..color = const Color(0xffd4a017));
+      }),
+      DropKind.diamond: await _draw(24, 24, (c) {
+        c.drawPath(Path()..addPolygon(const [Offset(6, 3), Offset(18, 3), Offset(23, 9), Offset(12, 22), Offset(1, 9)], true), Paint()..color = const Color(0xff3fc6ee));
+        c.drawPath(Path()..addPolygon(const [Offset(6, 3), Offset(18, 3), Offset(16, 9), Offset(8, 9)], true), Paint()..color = const Color(0xffc4f2ff));
+      }),
     };
+    _loaded = true;
   }
 
   static Future<ui.Image> _draw(int w, int h, void Function(Canvas) f) async {

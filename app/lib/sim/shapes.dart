@@ -115,3 +115,6 @@ List<Island> genIslands(String code) {
   if (out.length > 2 && !out.skip(1).any((i) => i.b == 'd' || i.b == 'm')) out.last.b = 'd';
   return out;
 }
+
+/// How far to turn from angle [b] to reach angle [a], -pi..pi.
+double angDiff(double a, double b) => math.atan2(math.sin(a - b), math.cos(a - b));

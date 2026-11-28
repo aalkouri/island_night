@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:islandnight/game/island_game.dart';
+import 'package:islandnight/game/map_view.dart';
 import 'package:islandnight/main.dart';
 import 'package:islandnight/sim/shapes.dart';
 import 'package:islandnight/sim/world.dart';
@@ -51,5 +52,35 @@ void main() {
     await shot('night', 200, 120, 150);
     await shot('shore', 3540, 200, 30);
     await shot('snow', 100, -1500, 30);
+    for (final (i, k) in MobKind.values.indexed) {
+      g.world.mobs.add(Mob(9000 + i, k, 1400 + (i % 4) * 70 - 90, 300 + (i ~/ 4) * 90 - 100, 1000)..hp = 700);
+    }
+    g.world.shots.add(Shot(1380, 300, 5, 0, 0, 9, glob: true));
+    g.pressHit(true);
+    g.aim = 0;
+    await shot('creatures', 1400, 330, 30);
+    g.pressHit(false);
+    g.me.hp = g.me.maxHp;
+    await shot('creatures_night', 1400, 330, 150);
+    await tester.tap(find.text('🗺️'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(MapView), findsOneWidget);
+    await shot('map', 1400, 330, 30);
+    await tester.tap(find.text('✕'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(MapView), findsNothing);
+    final press = await tester.startGesture(tester.getCenter(find.text('ATTACK')));
+    await tester.pump();
+    expect(g.hit, isTrue);
+    await press.moveBy(const Offset(0, -50));
+    expect(g.aim, closeTo(-1.57, .05));
+    await press.up();
+    expect((g.hit, g.aim), (false, null));
+    g.world.hurt(g.me, 9999);
+    for (var i = 0; i < 200; i++) {
+      g.update(1 / 60);
+    }
+    await shot('game_over', 1400, 330, 30);
+    expect(find.text('GAME OVER'), findsOneWidget);
   });
 }

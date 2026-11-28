@@ -1,7 +1,8 @@
 // The game rules, with no drawing code in here: they run on the phone (later: on the host's phone in co-op) and in tests without a screen.
-// Ported from class Room in server.js. Stage 1: the home island, walking and running, gathering, the campfire, day and night.
+// Ported from class Room in server.js. So far: the home island, walking and running, gathering, the campfire, day and night, and fighting (creatures.dart).
 import 'dart:math' as math;
 import 'shapes.dart';
+part 'creatures.dart';
 
 const double daySec = 90, duskSec = 30, nightSec = 60, cycleSec = daySec + duskSec + nightSec;
 const int bagMax = 99, fireMax = 20, dropMax = 160;
@@ -32,7 +33,7 @@ class Res {
   double hp, regrow = 0;
 }
 
-enum DropKind { wood, stone, food, gold }
+enum DropKind { wood, stone, food, gold, meat, pelt, foot, diamond }
 
 class Drop {
   Drop(this.id, this.kind, this.x, this.y);
@@ -51,23 +52,25 @@ class _Pending {
 
 /// The class you play. Stage 1 has the Forester; the others come with combat.
 class ClassDef {
-  const ClassDef({this.id = 'forester', this.spd = 150, this.wood = 1.25, this.stone = 1, this.food = 1, this.burn = 1, this.feed = 1, this.light = 125});
+  const ClassDef({this.id = 'forester', this.spd = 150, this.wood = 1.25, this.stone = 1, this.food = 1, this.burn = 1, this.feed = 1, this.light = 125, this.hp = 100, this.dmg = 10, this.cd = .45, this.range = 65, this.knock = 22, this.crit = 0, this.slow = 0, this.regen = 0});
   final String id;
-  final double spd, wood, stone, food, burn, feed, light;
+  final double spd, wood, stone, food, burn, feed, light, hp, dmg, cd, range, knock, crit, slow, regen;
 }
 
 class Input {
   double dx = 0, dy = 0, run = 0; // stick direction (length up to 1) and how hard it is pushed into a run
-  bool act = false;
+  bool act = false, hit = false, aiming = false; // aiming: ATTACK is being dragged, aim is where to
+  double aim = 0;
 }
 
 class Player {
-  Player(this.id, this.cls);
+  Player(this.id, this.cls) : hp = cls.hp, maxHp = cls.hp;
   final int id;
   final ClassDef cls;
   final Input input = Input();
-  double x = 0, y = 0, facing = math.pi / 2, sta = Sta.max, staWait = 0, actWait = 0, hp = 100, maxHp = 100;
-  bool tired = false;
+  double x = 0, y = 0, facing = math.pi / 2, sta = Sta.max, staWait = 0, actWait = 0, hitWait = 0, hp, kx = 0, ky = 0, kt = 9; // k: being knocked back
+  final double maxHp;
+  bool tired = false, down = false;
   final Map<DropKind, int> bag = {for (final k in DropKind.values) k: 0};
 }
 
@@ -78,6 +81,15 @@ class SwingEv extends Ev { SwingEv(this.player, this.angle, this.tool); final in
 class HitEv extends Ev { HitEv(this.res); final Res res; }
 class BreakEv extends Ev { BreakEv(this.res, this.fromX); final Res res; final double fromX; }
 class PickupEv extends Ev { PickupEv(this.drop, this.player); final Drop drop; final int player; }
+class MobHitEv extends Ev { MobHitEv(this.mob); final Mob mob; }
+class DeadEv extends Ev { DeadEv(this.mob); final Mob mob; }
+class HurtEv extends Ev { HurtEv(this.player); final int player; }
+class DownEv extends Ev { DownEv(this.player); final int player; }
+class GrowlEv extends Ev { GrowlEv(this.x, this.y); final double x, y; }
+class ChargerEv extends Ev { ChargerEv(this.mob); final Mob mob; }
+class RaidEv extends Ev {}
+class SlamEv extends Ev {}
+class FeedEv extends Ev { FeedEv(this.leveled); final bool leveled; }
 class ToastEv extends Ev { ToastEv(this.text); final String text; }
 
 class World {
@@ -92,12 +104,18 @@ class World {
   final List<Drop> drops = [];
   final List<_Pending> _pending = [];
   final List<Player> players = [];
+  final List<Mob> mobs = [];
+  final List<Shot> shots = [];
+  final Map<MobKind, int> kills = {};
   final List<Ev> events = []; // the screen empties this every frame
   late math.Random _rnd;
   late Map<int, List<Res>> _grid;
   double clock = 0, fuel = 150;
   int night = 1, fireLvl = 1, _nextId = 1;
-  double _windedAt = -9;
+  double _windedAt = -9, _preyT = 0, _beastT = 0;
+  int _chargerNight = 0, _raidNight = 0;
+  bool _stocked = false;
+  bool over = false; // everyone is down: the run has ended
   double time = 0;
 
   int get phase => clock < daySec ? 0 : clock < daySec + duskSec ? 1 : 2; // day, dusk, night
@@ -156,6 +174,7 @@ class World {
   }
 
   void tick(double dt) {
+    if (over) return;
     time += dt;
     clock += dt;
     if (clock >= cycleSec) {
@@ -183,11 +202,15 @@ class World {
       _stepPlayer(p, dt);
     }
     _stepDrops(dt);
+    _stepMobs(dt);
+    if (players.isNotEmpty && players.every((p) => p.down)) over = true;
   }
 
   void _stepPlayer(Player p, double dt) {
+    if (p.down) return;
     final inp = p.input;
     p.actWait -= dt;
+    p.hitWait -= dt;
     var dx = inp.dx, dy = inp.dy;
     final m = hypot(dx, dy);
     if (m > 1) {
@@ -210,9 +233,17 @@ class World {
       if (p.staWait <= 0) p.sta = math.min(Sta.max, p.sta + Sta.regen * (lit ? 10 * (1 + 0.05 * (fireLvl - 1)) : 1) * dt);
       if (p.tired && p.sta >= Sta.resume) p.tired = false;
     }
-    p.x += dx * spd * dt;
-    p.y += dy * spd * dt;
+    if (p.kt < _stun) {
+      p.kt += dt;
+      final u = 1 - math.min(1, p.kt / _stun), v = _knock / _stun * u * u;
+      p.x += p.kx * v * dt;
+      p.y += p.ky * v * dt; // knocked back: no steering until it wears off
+    } else {
+      p.x += dx * spd * dt;
+      p.y += dy * spd * dt;
+    }
     if (m > 0.1) p.facing = math.atan2(dy, dx);
+    if (inp.aiming) p.facing = inp.aim;
     for (final r in resNear(p.x, p.y)) {
       // trunks and boulders are obstacles
       if (r.hp <= 0 || r.kind.radius == 0) continue;
@@ -228,6 +259,8 @@ class World {
       p.y *= (homeR - 30) / d;
     }
     if (inp.act && p.actWait <= 0) _act(p);
+    if (inp.hit && p.hitWait <= 0) _attack(p);
+    if (p.cls.regen > 0) p.hp = math.min(p.maxHp, p.hp + p.cls.regen * dt);
     if (p.hp < p.maxHp && hypot(p.x, p.y) < fireRange) p.hp = math.min(p.maxHp, p.hp + 2 * (1 + 0.1 * (fireLvl - 1)) * dt);
   }
 
@@ -260,10 +293,12 @@ class World {
         fuel = math.min(max, fuel + n * per);
         p.bag[DropKind.wood] = wood - n;
         p.actWait = 0.3;
+        events.add(FeedEv(false));
       } else if (fireLvl < fireMax && stone >= 10 * fireLvl) {
         p.bag[DropKind.stone] = stone - 10 * fireLvl;
         fireLvl++;
         p.actWait = 0.5;
+        events.add(FeedEv(true));
       }
       return;
     }
@@ -326,7 +361,7 @@ class World {
     drops.removeWhere((d) {
       if ((d.ttl -= dt) <= 0) return true;
       for (final p in players) {
-        if (hypot(p.x - d.x, p.y - d.y) >= 30 || p.bag[d.kind]! >= bagMax) continue; // a full stack stays on the floor
+        if (p.down || hypot(p.x - d.x, p.y - d.y) >= 30 || p.bag[d.kind]! >= (d.kind == DropKind.foot ? 1 : bagMax)) continue; // a full stack stays on the floor
         p.bag[d.kind] = p.bag[d.kind]! + 1;
         events.add(PickupEv(d, p.id));
         return true;

@@ -7,6 +7,9 @@ import 'package:flutter/painting.dart';
 import '../sim/shapes.dart';
 import '../sim/world.dart';
 import 'art.dart';
+import 'map_view.dart';
+import 'sound.dart';
+part 'mobs_view.dart';
 
 double _clamp(double v, double a, double b) => v < a ? a : v > b ? b : v;
 
@@ -14,7 +17,9 @@ double _clamp(double v, double a, double b) => v < a ? a : v > b ? b : v;
 class Hud {
   String act = 'ACT', toast = '';
   int fuel = 0, fuelMax = 1, lvl = 1, day = 1, phase = 0, secsLeft = 0, fps = 0, slowest = 0;
-  double stamina = 1;
+  double stamina = 1, hp = 1, maxHp = 1;
+  int nights = 0;
+  Map<MobKind, int>? over; // what was defeated, once the run has ended
   bool tired = false;
   Map<DropKind, int> bag = const {};
 }
@@ -61,7 +66,7 @@ class _Text {
 }
 
 class _Who {
-  double px = 0, py = 0, x = 0, y = 0, speed = 0, walk = 0, dust = 0, swingT = -1, swingA = 0;
+  double px = 0, py = 0, x = 0, y = 0, speed = 0, walk = 0, dust = 0, fall = 0, swingT = -1, swingA = 0;
   String view = 'front', tool = '';
   double flip = 1;
 }
@@ -80,7 +85,9 @@ class _Item {
 }
 
 class IslandGame extends Game {
-  IslandGame({String? code, this.artReady}) : world = World(code ?? _newCode());
+  IslandGame({String? code, this.artReady, this.sound, Art? art})
+      : world = World(code ?? _newCode()),
+        art = art ?? Art();
 
   static String _newCode() {
     const l = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -90,7 +97,9 @@ class IslandGame extends Game {
 
   final World world;
   final VoidCallback? artReady;
-  final Art art = Art();
+  final Art art;
+  final Sound? sound; // none in tests
+  final Explored explored = Explored();
   late final Player me = world.addPlayer();
   final ValueNotifier<Hud> hud = ValueNotifier(Hud());
   final math.Random _r = math.Random();
@@ -98,14 +107,30 @@ class IslandGame extends Game {
 
   // ---- input ----
   Offset? stickAt, stickTo;
-  bool act = false;
+  bool act = false, hit = false;
+  double _actT = -1, _hitT = -1; // even the quickest tap counts for a moment
+  void pressAct(bool on) {
+    act = on;
+    if (on) _actT = t + .08;
+  }
+
+  void pressHit(bool on) {
+    hit = on;
+    if (on) _hitT = t + .08;
+    if (!on) aim = null;
+  }
+
+  double? aim; // where ATTACK is being dragged
   double userZoom = .85;
   void setZoom(double v) => userZoom = _clamp(v, .53, 1.8);
 
   void _readInput() {
     final i = me.input;
     i.dx = i.dy = i.run = 0;
-    i.act = act;
+    i.act = act || t < _actT;
+    i.hit = hit || t < _hitT;
+    i.aiming = hit && aim != null;
+    i.aim = aim ?? 0;
     final a = stickAt, b = stickTo;
     if (a == null || b == null) return;
     final d = (b - a).distance;
@@ -118,12 +143,17 @@ class IslandGame extends Game {
 
   void releaseAll() {
     stickAt = stickTo = null;
-    act = false;
+    act = hit = false;
+    aim = null;
   }
 
   // ---- state of the picture ----
   double t = 0, camX = 0, camY = 0, zoom = 1, _acc = 0, _shake = 0, _hudT = 0, _fireTick = 0, _smokeTick = 0, _ringR = 0, _toastT = 0;
   String _toast = '';
+  final Map<Mob, _MobView> _mv = {};
+  double _hurt = 0, _downT = 0, _seeT = 0, _popT = 0, _stepT = 0;
+  int _phase = -1;
+  bool _litBefore = true;
   int _frames = 0;
   double _fpsT = 0, _worst = 0;
   Size _size = Size.zero;
@@ -225,10 +255,12 @@ class IslandGame extends Game {
             w.swingA = angle;
             w.tool = tool;
           }
+          sound?.play('whoosh');
         case HitEv(:final res):
           final v = _view(res);
           v.shake = .32;
           v.bar = 1.6;
+          sound?.play(res.kind.woody ? 'chop' : res.kind.rocky ? 'mine' : 'pick', res.x - me.x, res.y - me.y);
           if (res.kind.woody) {
             _burst(_under, res.x, res.y - 30, 6, res.kind == ResKind.pine ? 0xf4f8ff : 0x6fcf6a, 90, .11);
             _burst(_under, res.x, res.y - 6, 5, 0xb98349, 80, .09);
@@ -239,22 +271,72 @@ class IslandGame extends Game {
         case BreakEv(:final res, :final fromX):
           if (res.kind == ResKind.bush) {
             _burst(_under, res.x, res.y - 10, 8, 0x5fae3c, 110, .12);
+            sound?.play('pick', res.x - me.x, res.y - me.y);
           } else {
             _fallers.add(_Faller(res, res.kind, res.x >= fromX ? 1 : -1));
           }
           if (res.kind.rocky) {
             _shake = math.max(_shake, .08);
             _burst(_under, res.x, res.y - 8, 14, 0xaab0b8, 170, .16);
+            sound?.play('rockbreak', res.x - me.x, res.y - me.y);
+          } else if (res.kind.woody) {
+            sound?.play('chop', res.x - me.x, res.y - me.y);
           }
         case PickupEv(:final drop, :final player):
           _flyers.add(_Flyer(drop, player));
-          if (player == me.id) _float(me.x, me.y - 40, '+1', const Color(0xffffffff));
+          if (player == me.id) {
+            _float(me.x, me.y - 40, drop.kind == DropKind.diamond ? '+1 💎' : '+1', const Color(0xffffffff));
+            sound?.play(drop.kind == DropKind.diamond ? 'coin' : 'pickup');
+          }
+        case MobHitEv(:final mob):
+          _mv[mob]?.flash = .12;
+          _burst(mob.kind.night ? _over : _under, mob.x, mob.y - 8, 6, mob.kind.night ? 0xc6ff2a : 0xffffff, 120, .1);
+          sound?.play('hit', mob.x - me.x, mob.y - me.y);
+        case DeadEv(:final mob):
+          if (mob.kind.night || mob.kind.raider) {
+            sound?.play('alienDie', mob.x - me.x, mob.y - me.y);
+            _burst(_over, mob.x, mob.y - 8, 14, 0xb45fe0, 160, .2);
+            _burst(_over, mob.x, mob.y - 8, 8, 0xc6ff2a, 90, .12);
+          } else {
+            sound?.play('hit', mob.x - me.x, mob.y - me.y);
+            _burst(_under, mob.x, mob.y - 8, 11, mob.kind.prey ? 0xf5f5f5 : 0x9aa3ad, 130, .13);
+            _burst(_under, mob.x, mob.y - 8, 7, 0xc62828, 100, .1);
+          }
+        case HurtEv(:final player):
+          if (player == me.id) {
+            _hurt = .3;
+            _shake = math.max(_shake, .3);
+            sound?.play('hurt');
+          }
+        case DownEv(:final player):
+          if (player == me.id) {
+            sound?.play('down');
+            releaseAll();
+          }
+        case GrowlEv(:final x, :final y):
+          sound?.play('growl', x - me.x, y - me.y);
+        case ChargerEv():
+          sound?.play('roar');
+          _shake = math.max(_shake, .4);
+          _say('⚠ A CHARGER is hunting! It cannot be killed - stay inside the fire ring until dawn!', 7);
+        case RaidEv():
+          sound?.play('horn');
+          _say('Villagers are raiding the camp!', 5);
+        case SlamEv():
+          sound?.play('slam');
+          _shake = math.max(_shake, .6);
+        case FeedEv(:final leveled):
+          sound?.play(leveled ? 'levelup' : 'feed', -me.x, -me.y);
         case ToastEv(:final text):
-          _toast = text;
-          _toastT = 2;
+          _say(text, 2);
       }
     }
     world.events.clear();
+  }
+
+  void _say(String s, double sec) {
+    _toast = s;
+    _toastT = sec;
   }
 
   void _float(double x, double y, String s, Color c) {
@@ -283,10 +365,15 @@ class IslandGame extends Game {
         w.px = p.x;
         w.py = p.y;
       }
+      for (final v in _mv.values) {
+        v.px = v.m.x;
+        v.py = v.m.y;
+      }
       world.tick(1 / 30);
     }
     _events();
     final u = _acc * 30;
+    _stepMobViews(dt, u);
     for (final p in world.players) {
       final w = _who[p.id]!, ox = w.x, oy = w.y;
       w.x = w.px + (p.x - w.px) * u; // between two steps of the rules, so 60 and 120 Hz screens stay smooth
@@ -299,6 +386,11 @@ class IslandGame extends Game {
         w.dust = .14;
         _emit(_under, w.x, w.y + 8, _rnd(-8, 8), _rnd(-8, 4), .5, .12, .3, 0xd9c79a, .35);
       }
+      if (p == me && w.speed > 30 && (_stepT -= dt) <= 0) {
+        _stepT = w.speed > 190 ? .22 : .3;
+        sound?.play('step');
+      }
+      w.fall = p.down ? math.min(1, w.fall + dt * 2.5) : 0;
       final a = p.facing, cx = math.cos(a), sn = math.sin(a);
       if (w.view == 'side' ? cx.abs() < sn.abs() * .8 : cx.abs() <= sn.abs() * 1.25) {
         w.view = sn > 0 ? 'front' : 'back';
@@ -313,6 +405,9 @@ class IslandGame extends Game {
     _shake = math.max(0, _shake - dt);
     _stepEffects(dt);
     if ((_toastT -= dt) < 0) _toast = '';
+    _hurt = math.max(0, _hurt - dt);
+    if (world.over) _downT += dt;
+    _listen(dt, w);
     if ((_hudT -= dt) <= 0) {
       _hudT = .1;
       if (t - _fpsT >= 1) {
@@ -336,7 +431,32 @@ class IslandGame extends Game {
         ..secsLeft = (phEnd - world.clock).ceil()
         ..stamina = me.sta / Sta.max
         ..tired = me.tired
+        ..hp = me.hp
+        ..maxHp = me.maxHp
+        ..nights = world.night
+        ..over = world.over && _downT > 2.2 ? Map.of(world.kills) : null
         ..bag = Map.of(me.bag);
+    }
+  }
+
+  /// Background sound, the sounds of day and night turning, and remembering where you have been.
+  void _listen(double dt, _Who w) {
+    if ((_seeT -= dt) <= 0) {
+      _seeT = .6;
+      explored.visit(me.x, me.y);
+      final reach = math.min(_size.width, _size.height) / math.max(.01, zoom) / 2, off = homeR - hypot(camX, camY), sea = _clamp((reach - off) / math.max(1, reach * .55), 0, 1);
+      sound?.ambience(darkness(world.clock) / .74, sea * sea, world.fuel > 0 ? _clamp(1 - hypot(w.x, w.y) / 520, 0, 1) : 0);
+    }
+    if (world.phase != _phase) {
+      if (_phase >= 0) sound?.play(world.phase == 1 ? 'horn' : world.phase == 2 ? 'night' : 'dawn');
+      _phase = world.phase;
+    }
+    final lit = world.fuel > 0;
+    if (_litBefore && !lit) sound?.play('fireOut', -w.x, -w.y);
+    _litBefore = lit;
+    if (lit && (_popT -= dt) <= 0) {
+      _popT = _rnd(.05, .4);
+      if (hypot(w.x, w.y) < 600) sound?.play('pop', -w.x, -w.y);
     }
   }
 
@@ -379,6 +499,7 @@ class IslandGame extends Game {
       f.t += dt;
       if (f.kind.woody && f.t > .85 && !f.landed) {
         f.landed = true;
+        sound?.play('treefall', f.res.x - me.x, f.res.y - me.y);
         _shake = math.max(_shake, .22);
         final x = f.res.x + f.dir * 70;
         for (var i = 0; i < 12; i++) {
@@ -455,6 +576,9 @@ class IslandGame extends Game {
     cam();
     _fire(c);
     _atlas(c, _over, true);
+    _eyes(c, hw, hh);
+    _drawShots(c);
+    _aimArrow(c);
     _fireflies(c, hw, hh);
     for (final x in _texts) {
       c.save();
@@ -464,6 +588,10 @@ class IslandGame extends Game {
       c.restore();
     }
     c.restore();
+    if (_hurt > 0 || me.down || me.hp < me.maxHp * .3) {
+      final a = math.max(_hurt / .3 * .5, me.down ? .5 : me.hp < me.maxHp * .3 ? .2 + .1 * math.sin(t * 5) : 0.0);
+      c.drawRect(full, Paint()..shader = ui.Gradient.radial(full.center, full.longestSide * .6, [const Color(0x00b71c1c), Color.fromRGBO(183, 28, 28, a)], const [.45, 1]));
+    }
     _homeArrow(c, w, h);
     _stick(c);
   }
@@ -554,6 +682,12 @@ class IslandGame extends Game {
       _pic(c, pit, 84, 84.0 * pit.height / pit.width, .5, .5);
       c.restore();
     }));
+    for (final v in _mv.values) {
+      if (!_onScreen(v.x, v.y, hw, hh)) continue;
+      final k = _looks[v.m.kind]!;
+      _shadowAt(c, v.x, v.y + k.feet - 2, k.shadow, k.shadow * .5);
+      items.add(_Item(v.y, (c) => _drawMob(c, v)));
+    }
     for (final p in world.players) {
       items.add(_Item(_who[p.id]!.y, (c) => _drawPlayer(c, p)));
     }
@@ -651,14 +785,14 @@ class IslandGame extends Game {
       c.save();
       c.translate(w.x + math.cos(w.swingA) * 6, w.y + math.sin(w.swingA) * 6 + 10 - h * .42);
       c.rotate(w.swingA + off);
-      _pic(c, ti, 46, 46.0 * ti.height / ti.width, .1, .55);
+      _pic(c, ti, 46, 46.0 * ti.height / ti.width, w.tool == 'sword' ? .08 : .1, w.tool == 'sword' ? .52 : .55);
       c.restore();
     }
 
     if (w.view == 'back') tool();
     c.save();
     c.translate(w.x, w.y + 10 - lift);
-    c.rotate(w.view == 'side' ? rock * -w.flip : rock * .5);
+    c.rotate(w.fall > 0 ? w.fall * 1.45 : w.view == 'side' ? rock * -w.flip : rock * .5);
     c.scale(w.flip * sx, sy);
     _pic(c, im, im.width * k, h, .5, .98);
     c.restore();
@@ -746,6 +880,17 @@ class IslandGame extends Game {
     c.drawCircle(Offset.zero, 17, Paint()..color = const Color(0xa6000000));
     c.rotate(a);
     c.drawPath(Path()..addPolygon(const [Offset(12, 0), Offset(-6, -9), Offset(-2, 0), Offset(-6, 9)], true), Paint()..color = Color(world.fuel > 0 ? 0xffffa040 : 0xff9e9e9e));
+    c.restore();
+  }
+
+  /// Where the dragged ATTACK button is pointing.
+  void _aimArrow(Canvas c) {
+    final a = aim, w = _who[me.id];
+    if (!hit || a == null || w == null) return;
+    c.save();
+    c.translate(w.x, w.y);
+    c.rotate(a);
+    c.drawPath(Path()..addPolygon(const [Offset(62, 0), Offset(44, -10), Offset(48, 0), Offset(44, 10)], true), Paint()..color = const Color(0xb3ffd54f));
     c.restore();
   }
 

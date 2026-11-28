@@ -63,7 +63,7 @@ void main() {
     expect(w.events.whereType<BreakEv>().length, 1);
     p.input.act = false;
     run(w, 1.2);
-    expect(w.drops.length + p.bag[DropKind.wood]!, 6); // 5 x 1.25, rounded
+    expect(w.drops.where((d) => d.kind == DropKind.wood).length + p.bag[DropKind.wood]!, 6); // 5 x 1.25, rounded
     for (final d in [...w.drops]) {
       p.x = d.x;
       p.y = d.y;
@@ -129,6 +129,9 @@ void main() {
           p.input.dx = rnd.nextDouble() * 2 - 1;
           p.input.dy = rnd.nextDouble() * 2 - 1;
         }
+      }
+      for (final p in w.players) {
+        p.hp = p.maxHp; // nobody dies here
       }
       w.tick(1 / 30);
       w.events.clear();
