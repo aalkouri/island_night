@@ -36,7 +36,9 @@ class Mob {
   Mob(this.id, this.kind, this.x, this.y, this.hp, {this.speed = 0, this.dmg = 0, this.reach = 28, this.stop = 20, this.atkCd = 1}) : maxHp = hp, hx = x, hy = y;
   final int id;
   final MobKind kind;
-  double x, y, hp, facing = 0, cd = 0, bite = 0, aim = 0, shotCd = 0, hurtT = 0;
+  double x, y, hp, facing = 0, cd = 0, bite = 0, aim = 0, shotCd = 0, spikeT = 0, trapT = 0, blockT = 0, wallT = 0;
+  Struct? wall; // the one it is breaking
+  double get rad => kind == MobKind.charger ? 36 : 12;
   final double maxHp, hx, hy, speed, dmg, reach, stop, atkCd;
   int state = 0; // beasts: 0 roaming, 1 chasing, 2 running home
   int target = 0, side = 0;
@@ -158,13 +160,46 @@ extension Creatures on World {
 
   void _stepHunter(Mob a, double dt) {
     if (phase != 2 && a.kind.night) a.hp = a.kind == MobKind.charger ? 0 : a.hp - 25 * dt; // sunlight burns them
-    final (tgt, _) = _nearestPlayer(a.x, a.y);
+    if (a.kind == MobKind.charger && a.trapT <= 0) {
+      for (final s in structs) {
+        if (s.kind != StructKind.trap || s.dead || hypot(a.x - s.x, a.y - s.y) >= 34) continue;
+        s.dead = true;
+        a.trapT = trapSec;
+        events.add(TrappedEv());
+      }
+    }
+    if (a.trapT > 0) {
+      a.trapT -= dt;
+      a.cd = math.max(a.cd, .3);
+      return;
+    }
+    // someone it can walk to; failing that, the wall round someone who has shut themselves in
+    Player? tgt;
+    Struct? wall;
+    var bd = 1e9, sealedD = 1e9;
+    List<Struct>? sealed;
+    for (final p in _up) {
+      final d = hypot(p.x - a.x, p.y - a.y), e = _enclosure(p);
+      if (e != null) {
+        if (d < sealedD) {
+          sealedD = d;
+          sealed = e;
+        }
+      } else if (d < bd) {
+        bd = d;
+        tgt = p;
+      }
+    }
+    if (tgt == null && sealed != null) wall = _nearWall(sealed, a.x, a.y);
+    if (tgt != null) wall = _busyWall(a, dt);
+    final (wx, wy, wr) = wall?.solidAt(a.x, a.y) ?? (0.0, 0.0, 0.0);
+    final has = tgt != null || wall != null;
     var slow = 0.0;
     for (final p in _up) {
       if (p.cls.slow > slow && hypot(p.x - a.x, p.y - a.y) < 110) slow = p.cls.slow;
     }
-    final sp = a.speed * (1 - slow), tx = tgt?.x ?? 0, ty = tgt?.y ?? 0, d = math.max(1.0, hypot(tx - a.x, ty - a.y));
-    if (tgt != null) a.facing = math.atan2(ty - a.y, tx - a.x);
+    final sp = a.speed * (1 - slow), tx = wall != null ? wx : tgt?.x ?? 0, ty = wall != null ? wy : tgt?.y ?? 0, d = math.max(1.0, hypot(tx - a.x, ty - a.y));
+    if (has) a.facing = math.atan2(ty - a.y, tx - a.x);
     var mx = (tx - a.x) / d, my = (ty - a.y) / d;
     final ring = fireRange, fd = math.max(1.0, hypot(a.x, a.y));
     if (a.kind.night && ring > 0 && fd < ring + 70) {
@@ -181,14 +216,24 @@ extension Creatures on World {
         my = ux * a.side;
       }
     }
-    if (a.kind == MobKind.spitter && tgt != null && d < 440 && (a.shotCd -= dt) <= 0) {
+    var blocked = false;
+    if (tgt != null && wall == null) {
+      final (b, px, py) = _pathStep(tgt, a.x, a.y);
+      blocked = b;
+      if (px != 0 || py != 0) {
+        mx = px;
+        my = py;
+      }
+      _stuckBehind(a, b, dt);
+    }
+    if (a.kind == MobKind.spitter && has && !blocked && d < 440 && (a.shotCd -= dt) <= 0) {
       a.shotCd = 4 + _rnd.nextDouble() * 3;
       shots.add(Shot(a.x, a.y, math.cos(a.facing) * 150, math.sin(a.facing) * 150, 12 + math.min(12, (night - 16) * .5), 4.5, glob: true));
     }
     var stay = false;
     if (a.kind == MobKind.archer) {
       if (a.shotCd > 0) a.shotCd -= dt;
-      if (tgt != null && d <= 290 && a.shotCd <= 0) {
+      if (has && !blocked && d <= 290 && a.shotCd <= 0) {
         stay = true;
         if ((a.aim += dt) >= 1.5) {
           shots.add(Shot(a.x, a.y, math.cos(a.facing) * 520, math.sin(a.facing) * 520, a.dmg, 1.3));
@@ -199,16 +244,27 @@ extension Creatures on World {
         a.aim = 0;
       }
     }
-    if (!stay && d > a.stop) {
+    if (!stay && (blocked || d > a.stop)) {
       a.x += mx * sp * dt;
       a.y += my * sp * dt;
     }
+    final (outX, outY) = _outOfStructs(a.x, a.y, a.rad);
+    a.x = outX;
+    a.y = outY;
     if (a.kind.night && ring > 0) {
       final q = math.max(1.0, hypot(a.x, a.y));
       if (q < ring) {
         a.x *= ring / q;
         a.y *= ring / q;
       }
+    }
+    if (wall != null) {
+      if (a.kind != MobKind.archer && hypot(wx - a.x, wy - a.y) - wr < a.reach + a.rad && a.cd <= 0) {
+        a.cd = a.atkCd;
+        a.bite = .25;
+        _hitWall(wall, a.dmg);
+      }
+      return;
     }
     if (tgt == null || hypot(tx - a.x, ty - a.y) >= a.reach || a.cd > 0 || (a.kind.night && hypot(tgt.x, tgt.y) < ring)) return;
     a.cd = a.atkCd;
@@ -251,6 +307,13 @@ extension Creatures on World {
       w.x += w.vx * dt;
       w.y += w.vy * dt;
       if ((w.ttl -= dt) <= 0) return true;
+      for (final s in structs) {
+        if (!s.solid || s.far(w.x, w.y)) continue;
+        final (qx, qy, qr) = s.solidAt(w.x, w.y);
+        if (hypot(w.x - qx, w.y - qy) >= qr) continue;
+        _hitWall(s, w.dmg);
+        return true;
+      }
       for (final p in _up) {
         if (hypot(p.x - w.x, p.y - w.y) < 18) {
           hurt(p, w.dmg);
@@ -417,15 +480,29 @@ extension Creatures on World {
         if (w.state != 1) events.add(GrowlEv(w.x, w.y));
         w.state = 1;
         w.target = tg.id;
-        final d = math.max(1.0, hypot(tg.x - w.x, tg.y - w.y));
-        dx = (tg.x - w.x) / d;
-        dy = (tg.y - w.y) / d;
-        if (d > b.reach) {
+        final enc = _enclosure(tg), wall = enc != null ? _nearWall(enc, w.x, w.y) : _busyWall(w, dt); // walled in: go for the nearest wall
+        final (tx, ty, tr) = wall?.solidAt(w.x, w.y) ?? (tg.x, tg.y, 0.0);
+        final d = math.max(1.0, hypot(tx - w.x, ty - w.y));
+        dx = (tx - w.x) / d;
+        dy = (ty - w.y) / d;
+        if (wall == null) {
+          final (blocked, px, py) = _pathStep(tg, w.x, w.y);
+          if (px != 0 || py != 0) {
+            dx = px;
+            dy = py;
+          }
+          _stuckBehind(w, blocked, dt);
+        }
+        if (d - tr > b.reach) {
           spd = b.run;
         } else if (w.cd <= 0) {
           w.cd = b.cd;
           w.bite = .25;
-          hurt(tg, b.dmg);
+          if (wall != null) {
+            _hitWall(wall, b.dmg);
+          } else {
+            hurt(tg, b.dmg);
+          }
         }
       } else if (w.state == 1) {
         w.state = 2;
@@ -467,8 +544,9 @@ extension Creatures on World {
       nx *= (homeR - 45) / q;
       ny *= (homeR - 45) / q;
     }
-    w.x = nx;
-    w.y = ny;
+    final (outX, outY) = _outOfStructs(nx, ny, 12);
+    w.x = outX;
+    w.y = outY;
   }
 
   // ---- fighting ----
@@ -485,22 +563,25 @@ extension Creatures on World {
   void _attack(Player p) {
     final c = p.cls;
     p.hitWait = c.cd;
+    final spear = p.gear.contains('spear');
     Mob? best;
-    var bd = c.range;
+    var bd = 1e9;
     for (final m in mobs) {
       if (m.hp <= 0 || m.kind == MobKind.charger) continue; // the Charger cannot be hurt
-      final d = hypot(m.x - p.x, m.y - p.y);
-      if (d >= bd || (p.input.aiming && angDiff(math.atan2(m.y - p.y, m.x - p.x), p.facing).abs() >= 1.15)) continue;
+      final d = hypot(m.x - p.x, m.y - p.y), off = angDiff(math.atan2(m.y - p.y, m.x - p.x), p.facing).abs();
+      // in reach; or with the spear, a bit further straight ahead
+      final ok = d < c.range ? !p.input.aiming || off < 1.15 : spear && d <= c.range + 30 && off < .6;
+      if (!ok || d >= bd) continue;
       bd = d;
       best = m;
     }
     final a = best == null ? p.facing : math.atan2(best.y - p.y, best.x - p.x);
-    events.add(SwingEv(p.id, a, 'sword'));
+    events.add(SwingEv(p.id, a, spear ? 'spear' : 'sword'));
     if (best == null) return;
     if (best.kind.prey) {
       best.hp = 0;
     } else {
-      best.hp -= c.dmg * (_rnd.nextDouble() < c.crit ? 2 : 1);
+      best.hp -= (c.dmg + (spear ? 6 : 0)) * (_rnd.nextDouble() < c.crit ? 2 : 1);
       final d = math.max(1.0, bd);
       best.x += (best.x - p.x) / d * c.knock;
       best.y += (best.y - p.y) / d * c.knock;
@@ -510,7 +591,10 @@ extension Creatures on World {
       }
       if (best.hp > 0) events.add(MobHitEv(best));
     }
-    if (best.hp <= 0) kills[best.kind] = (kills[best.kind] ?? 0) + 1;
+    if (best.hp > 0) return;
+    kills[best.kind] = (kills[best.kind] ?? 0) + 1;
+    _gainXp(p, best.kind.xp);
+    if (!best.kind.prey && ++p.kills % 10 == 0) _award(p, 1, 'kills');
   }
 
   void _loot(Mob m) {

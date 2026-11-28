@@ -173,6 +173,24 @@ final Map<String, void Function(_Mix)> _recipes = {
     ..noise(type: 'lowpass', f: 900, f2: 200, q: .7, dur: 1.3, gain: .4, attack: .1),
   'slam': (m) => m..tone(f: 95, f2: 35, dur: .45, gain: .7)..noise(type: 'lowpass', f: 700, dur: .4, gain: .5)..noise(f: 2500, q: .6, dur: .15, gain: .25),
   'whoosh': (m) => m.noise(f: 500, f2: 2400, q: .8, dur: .17, gain: .14, attack: .04),
+  'build': (m) {
+    for (final w in const [0.0, .13, .27]) {
+      m
+        ..noise(f: 1500, dur: .07, gain: .45, when: w)
+        ..tone(f: 210, f2: 120, dur: .09, type: 'triangle', gain: .4, when: w);
+    }
+  },
+  'chest': (m) => m..tone(f: 180, f2: 300, dur: .18, type: 'triangle', gain: .22)..noise(f: 900, dur: .12, gain: .2, when: .05),
+  'cook': (m) {
+    for (var i = 0; i < 4; i++) {
+      m.noise(f: 500 + i * 220, f2: 900 + i * 260, q: 1.4, dur: .14, gain: .22, when: i * .08);
+    }
+    m
+      ..tone(f: 523, dur: .25, type: 'triangle', gain: .12, when: .3)
+      ..tone(f: 784, dur: .3, type: 'triangle', gain: .12, when: .38);
+  },
+  'smelterStart': (m) => m..tone(f: 90, f2: 60, dur: .25, type: 'triangle', gain: .5)..noise(f: 300, f2: 1400, q: .8, dur: .5, gain: .3, attack: .1)..noise(type: 'highpass', f: 3000, dur: .2, gain: .12, when: .15),
+  'smeltDone': (m) => m..tone(f: 880, dur: .35, type: 'square', gain: .12)..tone(f: 1318, dur: .45, type: 'triangle', gain: .14, when: .02)..noise(type: 'highpass', f: 4000, dur: .25, gain: .25)..tone(f: 160, f2: 90, dur: .2, type: 'triangle', gain: .3),
   'pop': (m) => m.noise(type: 'highpass', f: 3000, q: .6, dur: .04, gain: .2),
 };
 

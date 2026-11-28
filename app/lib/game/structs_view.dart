@@ -1,0 +1,79 @@
+// What you build: stations, walls, gates, spikes and traps (STR in public/sprites.js).
+part of 'island_game.dart';
+
+const _structArt = {
+  // picture, width on screen, how far below its middle it ends
+  StructKind.bench: ('bench', 72.0, 10.0), StructKind.chest: ('chest', 58.0, 8.0), StructKind.pot: ('pot', 56.0, 8.0), StructKind.smelter: ('smelter', 62.0, 10.0), StructKind.spike: ('spike_trap', 56.0, 14.0),
+};
+const _tints = {'r': Color(0xffa3a9b3), 'm': Color(0xff86aacb)};
+
+extension _StructPictures on IslandGame {
+  void _structPic(Canvas c, StructKind k, String mat, int rot, bool open, [Color? tint]) {
+    final p = Paint()..filterQuality = FilterQuality.medium;
+    if (tint != null) {
+      p
+        ..color = tint.withValues(alpha: .65)
+        ..colorFilter = ColorFilter.mode(tint, BlendMode.modulate);
+    }
+    switch (k) {
+      case StructKind.wall:
+        final im = art.spr[mat == 'r' ? 'rock_wall' : mat == 'm' ? 'metal_wall' : 'wall']!;
+        c.rotate(rot * math.pi / 4);
+        c.translate(0, 5);
+        _pic(c, im, 54, 54.0 * im.height / im.width, .5, .5, p);
+      case StructKind.gate:
+        final im = art.spr['gate']!;
+        if (tint == null && mat.isNotEmpty) p.colorFilter = ColorFilter.mode(_tints[mat]!, BlendMode.modulate);
+        c.rotate(rot * math.pi / 4);
+        for (final s in const [-1.0, 1.0]) {
+          c.save();
+          c.translate(s * (open ? 45 : 26), 0);
+          c.scale(s * (open ? -.26 : -1), 1);
+          _pic(c, im, 52, 52.0 * im.height / im.width, .5, .5, p);
+          c.restore();
+        }
+      case StructKind.trap:
+        _pic(c, art.trap, 40, 30, .5, .5, p);
+      default:
+        final (n, w, foot) = _structArt[k]!;
+        final im = art.spr[n]!;
+        c.translate(0, foot);
+        _pic(c, im, w, w * im.height / im.width, .5, 1, p);
+    }
+  }
+
+  void _drawStruct(Canvas c, Struct s) {
+    c.save();
+    c.translate(s.x + (s.hurtT > 1.75 ? math.sin(t * 70) * 1.5 : 0), s.y);
+    _structPic(c, s.kind, s.mat, s.rot, s.open);
+    c.restore();
+    if (s.kind == StructKind.pot || s.queue > 0) {
+      final f = 1 + math.sin(t * 13 + s.x) * .1, smelter = s.kind == StructKind.smelter;
+      c.save();
+      c.translate(s.x + (smelter ? 10 : 0), s.y + (smelter ? 5 : 11));
+      c.scale(.16 * f, .16 / f);
+      _pic(c, art.flame, 64, 96, .5, .9, Paint()..blendMode = BlendMode.plus);
+      c.restore();
+    }
+    if (s.queue > 0) _bar(c, s.x, s.y - 52, 40, s.progress / smeltSec, const Color(0xffffb74d));
+    if (s.hurtT > 0 && s.hp < s.maxHp) _bar(c, s.x, s.y - 34, 34, s.hp / s.maxHp, const Color(0xffffb74d));
+  }
+
+  void _bar(Canvas c, double x, double y, double w, double f, Color col) {
+    c.drawRRect(RRect.fromLTRBR(x - w / 2, y, x + w / 2, y + 5, const Radius.circular(2)), Paint()..color = const Color(0x8c000000));
+    c.drawRRect(RRect.fromLTRBR(x - w / 2, y, x - w / 2 + w * _clamp(f, 0, 1), y + 5, const Radius.circular(2)), Paint()..color = col);
+  }
+
+  /// What you are about to put up: green if it can go there, red if not.
+  void _ghost(Canvas c) {
+    final r = placing!;
+    final (x, y) = world.placeSpot(me);
+    c.save();
+    c.translate(x, y);
+    final col = world.problem(me, r) == null ? const Color(0xff8dff9a) : const Color(0xffff7a70);
+    c.drawCircle(Offset.zero, r.build!.r, Paint()..color = col.withValues(alpha: .35));
+    c.drawCircle(Offset.zero, r.build!.r, Paint()..style = PaintingStyle.stroke..strokeWidth = 2.5..color = col);
+    _structPic(c, r.build!, r.mat, rot, false, col);
+    c.restore();
+  }
+}

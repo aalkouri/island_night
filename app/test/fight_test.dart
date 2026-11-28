@@ -43,7 +43,7 @@ void main() {
     run(w, 3);
     expect(w.kills[MobKind.alien], 1);
     expect(w.events.whereType<DeadEv>().where((e) => e.mob == a).length, 1);
-    expect(p.sta, Sta.max); // attacking is free
+    expect(p.sta, p.staMost); // attacking is free
   });
   test('aiming only hits what is in front', () {
     final w = World('ABCD'), p = w.addPlayer();

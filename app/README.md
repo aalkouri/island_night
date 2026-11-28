@@ -12,7 +12,7 @@ A native app (Flutter + Flame, Dart). The game runs on the phone; nothing in her
 
 ## Stages
 1. **Done:** home island, walking and running, gathering, campfire, day and night, lighting and sea.
-2. **Fighting done:** attack and aiming, health and game over, aliens, spitters, brutes, the Charger, raids, wolves, boars, rabbits, penguins. Also done: the map and all sounds made so far (`lib/game/synth.dart`, no sound files). **To do:** crafting, building, cooking, classes.
+2. **Done:** fighting, all creatures of the home island, the map, sounds made in code (`lib/game/synth.dart`), crafting, building, cooking, smelting, traps, levels, diamonds and all 20 classes. Diamonds, unlocked classes and levels are kept on the phone (`lib/profile.dart`). Class abilities come with the traders in stage 3.
 3. Outer islands, boats, villages, traders, cabins, saving on the phone.
 4. Accounts, database, cloud saves (a separate small service).
 5. Co-op: one phone hosts, the server relays.
@@ -23,5 +23,7 @@ Flutter is in `C:\dev\flutter`; its downloads go to `C:\dev\.pub-cache` and `C:\
 
     export PATH=/c/dev/flutter/bin:$PATH PUB_CACHE=/c/dev/.pub-cache GRADLE_USER_HOME=/c/dev/.gradle JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
     cd /c/dev/island_night/app && flutter test && flutter build apk --release
+
+Add `--dart-define=TEST=true` to open every class without paying diamonds (for trying things out; never in a store build).
 
 Without the signing variables this makes a test build, `com.alkouri.islandnight.test`, which installs beside the store version. GitHub builds one on every push that changes `app/` (Actions -> "Phone app" -> `island-night-test-apk`) and checks the iPhone build.

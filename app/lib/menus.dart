@@ -1,0 +1,120 @@
+// The menus of the crafting bench, the chest, the cooking pot and the smelter.
+import 'package:flutter/widgets.dart';
+import 'game/island_game.dart';
+import 'sim/world.dart';
+import 'ui.dart';
+
+class StationMenu extends StatelessWidget {
+  const StationMenu({super.key, required this.g, required this.panel});
+  final IslandGame g;
+  final Panel panel;
+
+  World get w => g.world;
+  Player get me => g.me;
+  void _close() => g.panel.value = null;
+
+  /// What something costs and how much of it you have, red where it is not enough.
+  Widget _cost(Map<DropKind, int> cost) => Wrap(spacing: 10, children: [
+        for (final e in cost.entries) Text('${e.key.emoji} ${w.pool(me, e.key)}/${e.value}', style: bold.copyWith(fontSize: 13, color: w.pool(me, e.key) < e.value ? const Color(0xffff8a80) : const Color(0xffb9f6ca))),
+      ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final s = panel.station;
+    final (title, rows) = panel.crafting
+        ? ('🛠️ Crafting', _craft())
+        : switch (s!.kind) {
+            StructKind.chest => ('📦 Storage Chest', _chest(s)),
+            StructKind.pot => ('🍲 Cooking Pot', _pot(s)),
+            _ => ('⚒️ Smelter', _smelter(s)),
+          };
+    return Sheet(title: title, onClose: _close, children: [
+      ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.toast.isEmpty ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(h.toast, style: bold.copyWith(color: gold)))),
+      ...rows,
+      if (s != null) _Dismantle(() {
+        g.say(w.dismantle(me, s));
+        _close();
+      }),
+    ]);
+  }
+
+  List<Widget> _craft() {
+    final bench = w.hasBench, camp = w.inCamp(me.x, me.y);
+    return [
+      if (!camp)
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Stand inside the camp to craft.', style: bold.copyWith(color: const Color(0xffff8a80))))
+      else if (!bench)
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Place a Crafting Bench first: it unlocks everything else.', style: bold.copyWith(color: gold))),
+      for (final r in recipes)
+        if (r.id == 'bench' ? !bench : (r.scrap == 0 || w.scrapFound))
+          MenuRow(
+            emoji: r.emoji,
+            name: r.name,
+            about: r.about,
+            extra: _cost(r.cost),
+            button: me.gear.contains(r.gear)
+                ? Text('✓', style: bold.copyWith(fontSize: 22, color: const Color(0xffb9f6ca)))
+                : Btn(r.build != null ? 'Place' : 'Craft', () {
+                    // for something you place, where it can go is checked when you put it down
+                    final why = !camp ? 'Stand inside the camp to craft.' : !bench && r.id != 'bench' ? 'Build a crafting bench in this camp first.' : !w.canPay(me, r.cost) ? 'Not enough materials (your bag plus the chests).' : null;
+                    why == null ? g.craft(r) : g.say((ok: false, msg: why));
+                  }, on: camp && (bench || r.id == 'bench') && w.canPay(me, r.cost)),
+          ),
+    ];
+  }
+
+  List<Widget> _chest(Struct s) => [
+        for (final k in chestTakes)
+          MenuRow(
+            emoji: k.emoji,
+            name: '${s.items[k] ?? 0} in the chest',
+            about: 'You carry ${me.bag[k]}',
+            button: Row(mainAxisSize: MainAxisSize.min, children: [
+              Btn('+10', () => w.deposit(me, s, k, 10), on: me.bag[k]! > 0),
+              const SizedBox(width: 6),
+              Btn('All', () => w.deposit(me, s, k, bagMax), on: me.bag[k]! > 0),
+            ]),
+          ),
+        Text('Crafting, cooking and smelting use what is in here by themselves.', style: bold.copyWith(fontSize: 12, color: const Color(0xb3ffffff))),
+      ];
+
+  List<Widget> _pot(Struct s) => [
+        for (final e in foods.entries) MenuRow(emoji: e.key.emoji, name: e.key.title, about: e.key.about, extra: _cost(e.value), button: Btn('Cook', () => g.say(w.cook(me, s, e.key)), on: w.canPay(me, e.value))),
+        Text('Dishes pop out in front of the pot. Walk over one to take it, then tap it in your slots.', style: bold.copyWith(fontSize: 12, color: const Color(0xb3ffffff))),
+      ];
+
+  List<Widget> _smelter(Struct s) => [
+        MenuRow(
+          emoji: '🔩',
+          name: '$smeltCost rocks → 1 metal scrap',
+          about: s.queue == 0 ? 'Takes ${smeltSec.round()} seconds.' : 'Smelting: ${s.queue} to go (${(smeltSec - s.progress).ceil()} s for this one)',
+          extra: _cost(const {DropKind.stone: smeltCost}),
+          button: Row(mainAxisSize: MainAxisSize.min, children: [
+            Btn('1', () => g.say(w.smelt(me, s, 1)), on: s.queue < smeltQueue && w.pool(me, DropKind.stone) >= smeltCost),
+            const SizedBox(width: 6),
+            Btn('Fill', () => g.say(w.smelt(me, s, smeltQueue)), on: s.queue < smeltQueue && w.pool(me, DropKind.stone) >= smeltCost),
+          ]),
+        ),
+      ];
+}
+
+/// Asks once more before it takes the station apart.
+class _Dismantle extends StatefulWidget {
+  const _Dismantle(this.onYes);
+  final VoidCallback onYes;
+
+  @override
+  State<_Dismantle> createState() => _DismantleState();
+}
+
+class _DismantleState extends State<_Dismantle> {
+  bool _sure = false;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Align(
+          child: Btn(_sure ? 'Tap again: take it apart' : 'Dismantle', _sure ? widget.onYes : () => setState(() => _sure = true), red: _sure, on: _sure, size: 13),
+        ),
+      );
+}

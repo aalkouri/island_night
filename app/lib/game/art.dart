@@ -9,21 +9,33 @@ import '../sim/world.dart';
 
 class Art {
   final Map<String, ui.Image> spr = {};
-  late ui.Image glow, shadow, ring, grass, sand, snow, tuft, flower, pebble, flame;
+  late ui.Image trap, glow, shadow, ring, grass, sand, snow, tuft, flower, pebble, flame;
   late Map<DropKind, ui.Image> drops;
   late ui.FragmentProgram water, light;
 
-  static final names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'cls_forester_front', 'cls_forester_side', 'cls_forester_back', 'axe', 'pick', 'sword',
+  static final names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'axe', 'pick', 'sword', 'spear', 'bench', 'chest', 'pot', 'smelter', 'spike_trap', 'wall', 'rock_wall', 'metal_wall', 'gate', 'steak',
     for (final n in ['alien', 'spitter', 'brute', 'charger', 'villager', 'wolf', 'boar', 'rabbit', 'penguin']) ...['${n}_front', '${n}_side', '${n}_back'],
   ];
   bool _loaded = false;
 
+  Future<void> _sprite(String n) async {
+    if (spr[n] != null) return;
+    final d = await rootBundle.load('assets/sprites/$n.webp');
+    final codec = await ui.instantiateImageCodec(d.buffer.asUint8List(d.offsetInBytes, d.lengthInBytes));
+    spr[n] = (await codec.getNextFrame()).image;
+  }
+
+  /// A class's pictures are only read when someone plays it.
+  Future<void> loadClass(String id) async {
+    for (final v in const ['front', 'side', 'back']) {
+      await _sprite('cls_${id}_$v');
+    }
+  }
+
   Future<void> load() async {
     if (_loaded) return;
     for (final n in names) {
-      final d = await rootBundle.load('assets/sprites/$n.webp');
-      final codec = await ui.instantiateImageCodec(d.buffer.asUint8List(d.offsetInBytes, d.lengthInBytes));
-      spr[n] = (await codec.getNextFrame()).image;
+      await _sprite(n);
     }
     water = await ui.FragmentProgram.fromAsset('shaders/water.frag');
     light = await ui.FragmentProgram.fromAsset('shaders/light.frag');
@@ -62,7 +74,25 @@ class Art {
       c.drawPath(p(.75), Paint()..color = const Color(0xccff9a2a)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
       c.drawPath(p(.45), Paint()..color = const Color(0xe6ffe08a)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5));
     });
+    trap = await _draw(40, 30, (c) {
+      c.drawOval(const Rect.fromLTWH(2, 4, 36, 22), Paint()..color = const Color(0xff4a4f57));
+      c.drawOval(const Rect.fromLTWH(6, 7, 28, 16), Paint()..color = const Color(0xff2b2f35));
+      for (var i = 0; i < 12; i++) {
+        final a = i / 12 * tau, x = 20 + math.cos(a) * 16, y = 15 + math.sin(a) * 9.5;
+        c.drawPath(Path()..addPolygon([Offset(x - 2.5, y + 1), Offset(x + (20 - x) * .15, y - 6), Offset(x + 2.5, y + 1)], true), Paint()..color = const Color(0xffc3cad2));
+      }
+      c.drawCircle(const Offset(20, 15), 4, Paint()..color = const Color(0xffd4a017));
+    });
     drops = {
+      DropKind.scrap: await _draw(26, 22, (c) {
+        c.drawPath(Path()..addPolygon(const [Offset(3, 14), Offset(8, 4), Offset(17, 3), Offset(23, 10), Offset(19, 19), Offset(8, 20)], true), Paint()..color = const Color(0xff6f8796));
+        c.drawPath(Path()..addPolygon(const [Offset(8, 4), Offset(17, 3), Offset(20, 9), Offset(10, 11)], true), Paint()..color = const Color(0xffbcd0dc));
+        c.drawCircle(const Offset(14, 14), 3, Paint()..color = const Color(0xff3c4a54));
+      }),
+      DropKind.juice: await _cup(0xffc2185b, 0xffff6f9f),
+      DropKind.tea: await _cup(0xff7b5a2e, 0xff9bd06a),
+      DropKind.steak: await _draw(32, 26, (c) => c.drawImageRect(spr['steak']!, Rect.fromLTWH(0, 0, spr['steak']!.width * 1.0, spr['steak']!.height * 1.0), const Rect.fromLTWH(0, 0, 32, 26), Paint()..filterQuality = FilterQuality.medium)),
+      DropKind.trap: trap,
       DropKind.wood: await _draw(32, 20, (c) {
         c.drawRRect(RRect.fromLTRBR(2, 4, 30, 16, const Radius.circular(6)), Paint()..color = const Color(0xff6b4423));
         c.drawRRect(RRect.fromLTRBR(3, 5, 28, 9, const Radius.circular(3)), Paint()..color = const Color(0xff8a5a30));
@@ -105,6 +135,12 @@ class Art {
     };
     _loaded = true;
   }
+
+  static Future<ui.Image> _cup(int body, int top) => _draw(22, 24, (c) {
+        c.drawPath(Path()..addPolygon(const [Offset(3, 5), Offset(19, 5), Offset(17, 22), Offset(5, 22)], true), Paint()..color = Color(body));
+        c.drawOval(const Rect.fromLTWH(3, 2, 16, 7), Paint()..color = Color(top));
+        c.drawLine(const Offset(13, 5), const Offset(17, 0), Paint()..color = const Color(0xffffffff)..strokeWidth = 2);
+      });
 
   static Future<ui.Image> _draw(int w, int h, void Function(Canvas) f) async {
     final rec = ui.PictureRecorder(), c = Canvas(rec);

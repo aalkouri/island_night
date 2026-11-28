@@ -1,7 +1,10 @@
 // The game rules, with no drawing code in here: they run on the phone (later: on the host's phone in co-op) and in tests without a screen.
-// Ported from class Room in server.js. So far: the home island, walking and running, gathering, the campfire, day and night, and fighting (creatures.dart).
+// Ported from class Room in server.js. So far: the home island, walking and running, gathering, the campfire, day and night,
+// fighting (creatures.dart), and crafting and building (craft.dart).
 import 'dart:math' as math;
 import 'shapes.dart';
+part 'classes.dart';
+part 'craft.dart';
 part 'creatures.dart';
 
 const double daySec = 90, duskSec = 30, nightSec = 60, cycleSec = daySec + duskSec + nightSec;
@@ -10,7 +13,7 @@ const double goldChance = 0.01;
 
 /// Stamina (STA in server.js).
 class Sta {
-  static const double max = 200, resume = 60, drain = 16, regen = 22, delay = 1, tiredDelay = 1.6, sprint = 1.7, swing = 8, bush = 5;
+  static const double max = 200, resume = .3, drain = 16, regen = 22, delay = 1, tiredDelay = 1.6, sprint = 1.7, swing = 8, bush = 5;
 }
 
 double campR(int lvl) => lvl <= 5 ? 140.0 + lvl * 40 : 340.0 + (lvl - 5) * 12;
@@ -33,7 +36,15 @@ class Res {
   double hp, regrow = 0;
 }
 
-enum DropKind { wood, stone, food, gold, meat, pelt, foot, diamond }
+enum DropKind {
+  wood('🪵', 'Wood'), stone('🪨', 'Rocks'), food('🍓', 'Berries'), gold('🥇', 'Gold ore'), meat('🥩', 'Meat'), pelt('🐺', 'Wolf pelt'), scrap('🔩', 'Metal scrap'), diamond('💎', 'Diamond'),
+  // these go into your 3 slots instead of the bag
+  foot('🐾', "Lucky rabbit's foot"), juice('🧃', 'Berry Juice', 'Heals 40 HP right away.'), steak('🍖', 'Steak Dinner', 'Heals 80 HP right away.'), tea('🍵', 'Berry Tea', '+25% movement speed for 60 seconds.'), trap('🪤', 'Trap');
+
+  const DropKind(this.emoji, this.title, [this.about = '']);
+  final String emoji, title, about;
+  bool get item => index >= foot.index;
+}
 
 class Drop {
   Drop(this.id, this.kind, this.x, this.y);
@@ -50,13 +61,6 @@ class _Pending {
   double t;
 }
 
-/// The class you play. Stage 1 has the Forester; the others come with combat.
-class ClassDef {
-  const ClassDef({this.id = 'forester', this.spd = 150, this.wood = 1.25, this.stone = 1, this.food = 1, this.burn = 1, this.feed = 1, this.light = 125, this.hp = 100, this.dmg = 10, this.cd = .45, this.range = 65, this.knock = 22, this.crit = 0, this.slow = 0, this.regen = 0});
-  final String id;
-  final double spd, wood, stone, food, burn, feed, light, hp, dmg, cd, range, knock, crit, slow, regen;
-}
-
 class Input {
   double dx = 0, dy = 0, run = 0; // stick direction (length up to 1) and how hard it is pushed into a run
   bool act = false, hit = false, aiming = false; // aiming: ATTACK is being dragged, aim is where to
@@ -64,13 +68,25 @@ class Input {
 }
 
 class Player {
-  Player(this.id, this.cls) : hp = cls.hp, maxHp = cls.hp;
+  Player(this.id, this.cls, [this.xp = 0])
+      : hp = cls.hp,
+        maxHp = cls.hp,
+        staMost = staMax(levelOf(xp)),
+        sta = staMax(levelOf(xp));
   final int id;
   final ClassDef cls;
   final Input input = Input();
-  double x = 0, y = 0, facing = math.pi / 2, sta = Sta.max, staWait = 0, actWait = 0, hitWait = 0, hp, kx = 0, ky = 0, kt = 9; // k: being knocked back
+  double x = 0, y = 0, facing = math.pi / 2, sta, staMost, tea = 0, staWait = 0, actWait = 0, hitWait = 0, hp, kx = 0, ky = 0, kt = 9; // k: being knocked back
   final double maxHp;
-  bool tired = false, down = false;
+  bool tired = false, down = false, _actBefore = false;
+  int xp, kills = 0;
+  final Set<String> gear = {}; // axe, pick, spear
+  final List<DropKind> slots = [];
+  final Map<String, int> gems = {}; // diamonds earned this run, by where they came from: days, kills, finds
+  // walls round this player, worked out now and then
+  double _encAt = -9, _pathAt = -9, _px = 0, _py = 0;
+  List<Struct>? _enc;
+  List<int>? _blk, _dist;
   final Map<DropKind, int> bag = {for (final k in DropKind.values) k: 0};
 }
 
@@ -88,6 +104,12 @@ class DownEv extends Ev { DownEv(this.player); final int player; }
 class GrowlEv extends Ev { GrowlEv(this.x, this.y); final double x, y; }
 class ChargerEv extends Ev { ChargerEv(this.mob); final Mob mob; }
 class RaidEv extends Ev {}
+class BuildEv extends Ev { BuildEv(this.x, this.y); final double x, y; }
+class WallHitEv extends Ev { WallHitEv(this.wall); final Struct wall; }
+class StationEv extends Ev { StationEv(this.sound, this.x, this.y); final String sound; final double x, y; }
+class OpenEv extends Ev { OpenEv(this.player, this.station); final int player; final Struct? station; } // null: the crafting menu, before there is a bench
+class LevelEv extends Ev { LevelEv(this.player, this.level); final int player, level; }
+class TrappedEv extends Ev {}
 class SlamEv extends Ev {}
 class FeedEv extends Ev { FeedEv(this.leveled); final bool leveled; }
 class ToastEv extends Ev { ToastEv(this.text); final String text; }
@@ -106,6 +128,8 @@ class World {
   final List<Player> players = [];
   final List<Mob> mobs = [];
   final List<Shot> shots = [];
+  final List<Struct> structs = [];
+  bool scrapFound = false; // metal recipes show up once anyone has had scrap
   final Map<MobKind, int> kills = {};
   final List<Ev> events = []; // the screen empties this every frame
   late math.Random _rnd;
@@ -154,8 +178,8 @@ class World {
     }
   }
 
-  Player addPlayer([ClassDef cls = const ClassDef()]) {
-    final p = Player(_nextId++, cls), a = _rnd.nextDouble() * 6.283;
+  Player addPlayer([ClassDef? cls, int xp = 0]) {
+    final p = Player(_nextId++, cls ?? classes.first, xp), a = _rnd.nextDouble() * 6.283;
     p.x = math.cos(a) * 100;
     p.y = math.sin(a) * 100;
     players.add(p);
@@ -180,6 +204,9 @@ class World {
     if (clock >= cycleSec) {
       clock -= cycleSec;
       night++;
+      for (final p in players) {
+        _gainXp(p, 40 + 8 * (night - 1));
+      }
     }
     var burn = 1.0;
     for (final p in players) {
@@ -201,9 +228,28 @@ class World {
     for (final p in players) {
       _stepPlayer(p, dt);
     }
+    _stepStructs(dt);
     _stepDrops(dt);
     _stepMobs(dt);
-    if (players.isNotEmpty && players.every((p) => p.down)) over = true;
+    if (players.isEmpty || players.any((p) => !p.down)) return;
+    over = true;
+    for (final p in players) {
+      final pay = runPayout(night - 1);
+      if (pay > 0) _award(p, pay, 'days');
+    }
+  }
+
+  void _award(Player p, int n, String why) => p.gems[why] = (p.gems[why] ?? 0) + math.max(1, jsRound(n * p.cls.dia));
+
+  void _gainXp(Player p, int n) {
+    final before = levelOf(p.xp);
+    p.xp += n;
+    final lv = levelOf(p.xp);
+    if (lv == before) return;
+    final more = staMax(lv) - p.staMost;
+    p.staMost += more;
+    p.sta += more;
+    events.add(LevelEv(p.id, lv));
   }
 
   void _stepPlayer(Player p, double dt) {
@@ -217,7 +263,8 @@ class World {
       dx /= m;
       dy /= m;
     }
-    var spd = p.cls.spd;
+    p.tea = math.max(0, p.tea - dt);
+    var spd = p.cls.spd * (p.tea > 0 ? 1.25 : 1);
     final run = m > 0.1 && !p.tired ? inp.run.clamp(0.0, 1.0) : 0.0;
     if (run > 0 && p.sta > 0) {
       p.sta = math.max(0, p.sta - Sta.drain * run * dt);
@@ -230,8 +277,8 @@ class World {
     } else {
       p.staWait -= dt;
       final lit = hypot(p.x, p.y) < fireRange;
-      if (p.staWait <= 0) p.sta = math.min(Sta.max, p.sta + Sta.regen * (lit ? 10 * (1 + 0.05 * (fireLvl - 1)) : 1) * dt);
-      if (p.tired && p.sta >= Sta.resume) p.tired = false;
+      if (p.staWait <= 0) p.sta = math.min(p.staMost, p.sta + Sta.regen * (lit ? 10 * (1 + 0.05 * (fireLvl - 1)) : 1) * dt);
+      if (p.tired && p.sta >= Sta.resume * p.staMost) p.tired = false;
     }
     if (p.kt < _stun) {
       p.kt += dt;
@@ -244,6 +291,9 @@ class World {
     }
     if (m > 0.1) p.facing = math.atan2(dy, dx);
     if (inp.aiming) p.facing = inp.aim;
+    final (outX, outY) = _outOfStructs(p.x, p.y, 14);
+    p.x = outX;
+    p.y = outY;
     for (final r in resNear(p.x, p.y)) {
       // trunks and boulders are obstacles
       if (r.hp <= 0 || r.kind.radius == 0) continue;
@@ -258,17 +308,28 @@ class World {
       p.x *= (homeR - 30) / d;
       p.y *= (homeR - 30) / d;
     }
-    if (inp.act && p.actWait <= 0) _act(p);
+    final edge = inp.act && !p._actBefore;
+    p._actBefore = inp.act;
+    if (inp.act) _act(p, edge);
     if (inp.hit && p.hitWait <= 0) _attack(p);
+    if (p.cls.heal > 0) {
+      for (final q in players) {
+        if (!q.down && hypot(q.x - p.x, q.y - p.y) < 90) q.hp = math.min(q.maxHp, q.hp + p.cls.heal * dt);
+      }
+    }
     if (p.cls.regen > 0) p.hp = math.min(p.maxHp, p.hp + p.cls.regen * dt);
     if (p.hp < p.maxHp && hypot(p.x, p.y) < fireRange) p.hp = math.min(p.maxHp, p.hp + 2 * (1 + 0.1 * (fireLvl - 1)) * dt);
   }
 
   /// What ACT would do right now, for the button's label.
   String actLabel(Player p) {
+    final g = _gateNear(p);
+    if (g != null) return g.open ? 'CLOSE' : 'OPEN';
+    final st = _stationNear(p);
+    if (st != null) return switch (st.kind) { StructKind.bench => 'CRAFT', StructKind.chest => 'CHEST', StructKind.pot => 'COOK', _ => 'SMELT' };
     if (hypot(p.x, p.y) < 80) return fuelMax(fireLvl) - fuel > 15 * p.cls.feed * .5 ? 'REFUEL' : fireLvl < fireMax ? 'UPGRADE' : 'ACT';
     final r = _nearest(p);
-    return r == null ? 'ACT' : r.kind.woody ? 'CHOP' : r.kind.rocky ? 'MINE' : 'PICK';
+    return r == null ? (inCamp(p.x, p.y) && !hasBench ? 'BUILD' : 'ACT') : r.kind.woody ? 'CHOP' : r.kind.rocky ? 'MINE' : 'PICK';
   }
 
   Res? _nearest(Player p) {
@@ -285,7 +346,24 @@ class World {
     return best;
   }
 
-  void _act(Player p) {
+  void _act(Player p, bool edge) {
+    if (edge) {
+      final g = _gateNear(p);
+      if (g != null) {
+        g.open = !g.open;
+        p.actWait = .3;
+        events.add(StationEv('chest', g.x, g.y));
+        return;
+      }
+    }
+    if (p.actWait > 0) return;
+    final st = _stationNear(p);
+    if (st != null) {
+      if (!edge) return;
+      p.actWait = .4;
+      events.add(OpenEv(p.id, st));
+      return;
+    }
     if (hypot(p.x, p.y) < 80) {
       final per = 15 * p.cls.feed, max = fuelMax(fireLvl), need = max - fuel, wood = p.bag[DropKind.wood]!, stone = p.bag[DropKind.stone]!;
       if (wood > 0 && need > per * 0.5) {
@@ -303,6 +381,12 @@ class World {
       return;
     }
     final best = _nearest(p);
+    if (best == null && inCamp(p.x, p.y) && !hasBench) {
+      if (!edge) return;
+      p.actWait = .4; // no bench yet: ACT in camp opens the menu to place the first one
+      events.add(OpenEv(p.id, null));
+      return;
+    }
     if (best == null) {
       p.actWait = 0.55;
       events.add(SwingEv(p.id, p.facing, 'axe'));
@@ -319,7 +403,7 @@ class World {
     p.actWait = 0.55;
     p.facing = math.atan2(best.y - p.y, best.x - p.x);
     events.add(SwingEv(p.id, p.facing, best.kind.woody ? 'axe' : best.kind.rocky ? 'pick' : ''));
-    best.hp -= 1;
+    best.hp -= best.kind.woody && p.gear.contains('axe') ? 1.34 : best.kind.rocky && p.gear.contains('pick') ? 1.5 : 1;
     if (best.hp > 0) {
       events.add(HitEv(best));
       return;
@@ -361,8 +445,17 @@ class World {
     drops.removeWhere((d) {
       if ((d.ttl -= dt) <= 0) return true;
       for (final p in players) {
-        if (p.down || hypot(p.x - d.x, p.y - d.y) >= 30 || p.bag[d.kind]! >= (d.kind == DropKind.foot ? 1 : bagMax)) continue; // a full stack stays on the floor
-        p.bag[d.kind] = p.bag[d.kind]! + 1;
+        if (p.down || hypot(p.x - d.x, p.y - d.y) >= 30) continue;
+        if (d.kind.item) {
+          if (p.slots.length >= slotMax || (d.kind == DropKind.foot && p.slots.contains(DropKind.foot))) continue;
+          p.slots.add(d.kind);
+        } else if (d.kind == DropKind.diamond) {
+          _award(p, 1, 'finds');
+        } else {
+          if (p.bag[d.kind]! >= bagMax) continue; // a full stack stays on the floor
+          p.bag[d.kind] = p.bag[d.kind]! + 1;
+          if (d.kind == DropKind.scrap) scrapFound = true;
+        }
         events.add(PickupEv(d, p.id));
         return true;
       }
