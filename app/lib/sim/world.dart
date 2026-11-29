@@ -158,8 +158,10 @@ class BlockEv extends Ev { BlockEv(this.x, this.y); final double x, y; }
 class VendorHomeEv extends Ev { VendorHomeEv(this.player, this.vendor); final int player; final Vendor vendor; }
 class AbilityEv extends Ev { AbilityEv(this.player); final int player; }
 
+const int mapVersion = 3;
+
 class World {
-  World(this.code) : islands = genIslands(code) {
+  World(this.code, {this.map = mapVersion}) : islands = map < 3 ? genIslands(code) : genBigIslands(code) {
     _rnd = math.Random(code.hashCode);
     _genHome();
     for (var i = 1; i < islands.length; i++) {
@@ -176,6 +178,7 @@ class World {
   }
 
   final String code;
+  final int map; // which way the islands were made
   final List<Island> islands;
   final List<Res> res = [];
   final List<Drop> drops = [];

@@ -25,6 +25,27 @@ void put(Player p, double x, double y, [int isl = 0]) => p
 (double, double) at(Struct g, double out) => (g.x + (g.side == 1 ? out : g.side == 3 ? -out : 0), g.y + (g.side == 2 ? out : g.side == 0 ? -out : 0));
 
 void main() {
+  test('the map: few islands, none small, harder land farther out; an older save keeps its islands', () {
+    final near = <String, int>{}, edge = <String, int>{};
+    for (var q = 0; q < 200; q++) {
+      final l = genBigIslands('T$q');
+      expect(l.length, inInclusiveRange(7, 13));
+      expect(l.every((i) => i.r >= homeR), isTrue);
+      for (final b in ['l', 'dm', 'sm']) {
+        expect(l.any((i) => b.contains(i.b)), isTrue, reason: 'T$q $b');
+      }
+      final far = l.skip(1).toList()..sort((a, b) => (hypot(a.x, a.y) - a.r).compareTo(hypot(b.x, b.y) - b.r));
+      near[far.first.b] = (near[far.first.b] ?? 0) + 1;
+      edge[far.last.b] = (edge[far.last.b] ?? 0) + 1;
+    }
+    expect((near['l'] ?? 0) + (near['d'] ?? 0), lessThan(25));
+    expect(near['f']!, greaterThan(90));
+    expect(edge['l']! + edge['d']!, greaterThan(100));
+    final w = World('ABCD'), m = w.save();
+    expect(m['map'], 3);
+    expect(w.loot.where((l) => l.trader > 0).map((l) => l.trader).toSet(), {1, 2, 3, 4, 5});
+    expect(World('ABCD', map: 2).islands.length, genIslands('ABCD').length);
+  });
   test('cabins: nothing grows in them, walls stop you, ACT opens the door', () {
     final (w, p) = start();
     expect(w.cabins.where((c) => c.isl == 0).length, greaterThan(2));

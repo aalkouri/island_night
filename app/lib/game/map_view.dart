@@ -49,7 +49,7 @@ ui.Picture chart(List<Island> islands) {
       }
       c.drawPath(Path()..addPolygon(pts, true), Paint()..color = const Color(0xffeef4fa));
     } else {
-      c.drawRect(big, Paint()..color = Color(s.b == 's' ? 0xffeef4fa : s.b == 'l' ? 0xff4a2a2e : 0xffdcb26e));
+      c.drawRect(big, Paint()..color = Color(s.b == 'f' ? 0xff3f8040 : s.b == 's' ? 0xffeef4fa : s.b == 'l' ? 0xff4a2a2e : 0xffdcb26e));
       final (ux, uy) = homeDir(s.x, s.y);
       c.save();
       c.translate(s.x, s.y);

@@ -10,7 +10,7 @@ T? _named<T extends Enum>(List<T> all, Object? name) => all.where((e) => e.name 
 
 extension Saving on World {
   Map<String, dynamic> save() => {
-        'v': saveVersion, 'code': code, 'clock': _round1(clock), 'night': night, 'scrap': scrapFound,
+        'v': saveVersion, 'code': code, 'map': map, 'clock': _round1(clock), 'night': night, 'scrap': scrapFound,
         'fires': [for (final f in fires) [_round1(f.x), _round1(f.y), f.isl, _round1(f.fuel), f.lvl, _round1(f.slow)]],
         'res': [for (final (i, r) in res.indexed) if (r.hp < r.kind.hp || r.kind != r.was) [i, r.kind.name, _round1(r.hp), _round1(r.regrow)]],
         'drops': [

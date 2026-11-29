@@ -28,7 +28,8 @@ double Function() mulberry(int seed) {
 }
 
 class Island {
-  Island(this.x, this.y, this.r, this.b, [this.s = 0]);
+  Island(this.x, this.y, this.r, this.b, [this.s = 0, this.big = false]);
+  final bool big; // of the app's own map, where a larger island also holds more
   final double x, y, r;
   final double s; // outline seed (0 = the round home island)
   String b; // biome: f forest, s snow, d desert, m snow and desert, l lava
@@ -97,6 +98,54 @@ bool _clash(Island a, Island b, double gap) {
   }
   return hypot(a.x - b.x, a.y - b.y) < math.min(a.r, b.r) * 0.6;
 }
+
+/// How much an island holds, next to one as big as home.
+double islandFull(Island s) => math.min(s.big ? 2.5 : 1, (s.r / homeR) * (s.r / homeR) * 1.3);
+
+/// The app's map (version 3): about ten islands, none smaller than home. Games saved on the website's map (version 2) keep it.
+List<Island> genBigIslands(String code) {
+  final rnd = seeded('$code@big'), out = [Island(0, 0, homeR, 'f')];
+  // the two near home first, then the largest; where no room is left for one that size, a somewhat smaller one is tried
+  var size = 1.6, tries = 0;
+  while (out.length < 13 && size >= 1) {
+    final near = out.length <= 2, r = homeR * (near ? 1 + rnd() * .25 : size * (.94 + rnd() * .06));
+    final bound = r * shapeMax, lo = homeR + bound + (near ? 500 : islandGap), hi = near ? lo + 600 : worldR - bound - 300;
+    final dist = lo + rnd() * (hi - lo), a = rnd() * 6.283, x = math.cos(a) * dist, y = math.sin(a) * dist;
+    final s = double.parse((out.length * 1.7).toStringAsFixed(1)), cand = Island(x, y, r, '', s);
+    if (hi < lo || r < homeR || out.any((i) => _clash(cand, i, islandGap))) {
+      if (++tries > 600) {
+        tries = 0;
+        size -= .05;
+      }
+      continue;
+    }
+    if (!near && size > 1.35) size -= .05;
+    out.add(Island(jsRound(x).toDouble(), jsRound(y).toDouble(), jsRound(r).toDouble(), 'f', s, true));
+  }
+  // what grows where: forest, snow, desert, volcano, harder and harder; the farther from home, the likelier the harder ones
+  final far = out.skip(1).toList()..sort((a, b) => (hypot(a.x, a.y) - a.r).compareTo(hypot(b.x, b.y) - b.r));
+  for (final (k, i) in far.indexed) {
+    final t = ((k / (far.length - 1) - .2) / .7).clamp(0.0, 1.0), u = t * t * (3 - 2 * t);
+    var q = rnd();
+    i.b = biomeTiers.last.$1;
+    for (final (b, atHome, atEdge) in biomeTiers) {
+      if ((q -= atHome + (atEdge - atHome) * u) < 0) {
+        i.b = b;
+        break;
+      }
+    }
+  }
+  // each kind of land is somewhere: what is missing takes the place of the farthest island of a kind there are others of
+  for (final (b, ok) in [('l', 'l'), ('d', 'dm'), ('s', 'sm')]) {
+    if (far.any((i) => ok.contains(i.b))) continue;
+    final spare = far.reversed.where((i) => i.b == 'f' || far.where((o) => o.b == i.b).length > 1);
+    spare.firstOrNull?.b = b;
+  }
+  return out;
+}
+
+/// Kinds of land from the easiest to the hardest, with the chance of each close to home and at the edge of the world (m: half snow, half desert).
+const biomeTiers = [('f', .60, .05), ('s', .30, .15), ('m', .05, .15), ('d', .04, .30), ('l', .01, .35)];
 
 /// Map version 2: every island of the world for a game code; island 0 is home.
 List<Island> genIslands(String code) {

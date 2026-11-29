@@ -117,7 +117,7 @@ extension Creatures on World {
   }
 
   /// How many an island holds: the number in the table is for one as big as home.
-  int _scale(int i, int n) => n == 0 ? 0 : math.max(1, jsRound(n * math.min(1, math.pow(islands[i].r / homeR, 2) * 1.3)));
+  int _scale(int i, int n) => n == 0 ? 0 : math.max(1, jsRound(n * islandFull(islands[i])));
 
   void _findActive(double dt) {
     if ((_activeT -= dt) > 0) return;
@@ -149,12 +149,12 @@ extension Creatures on World {
       final first = !_stocked.contains(i);
       if (prey) {
         for (final e in _preys.entries) {
-          if (_has(i, e.key.biome)) _stock(i, e.key, i == 0 ? e.value.count : _scale(i, e.value.outer), first, 500);
+          if (_has(i, e.key.biome)) _stock(i, e.key, i == 0 ? e.value.count : _scale(i, e.value.outer * (islands[i].b == 'f' ? 2 : 1)), first, 500);
         }
       }
       if (beast) {
         for (final e in _beasts.entries) {
-          if (_has(i, e.key.biome)) _stock(i, e.key, i == 0 ? e.value.count : _scale(i, e.value.outer), first, 600);
+          if (_has(i, e.key.biome)) _stock(i, e.key, i == 0 ? e.value.count : _scale(i, e.value.outer * (islands[i].b == 'f' ? 2 : 1)), first, 600);
         }
         if (i > 0 && _has(i, 'd')) _stock(i, MobKind.vulture, _scale(i, 4), first, 900);
       }

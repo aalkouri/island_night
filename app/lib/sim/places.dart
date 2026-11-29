@@ -15,8 +15,9 @@ List<Res> islandRes(Island i, int idx, String code) {
   }
 
   int n(double v, int least) => math.max(least, jsRound(v));
-  add(ResKind.tree, n(area * .25 * 1.3e-5, 2), true);
-  add(ResKind.bush, n(area * .25 * 3.2e-6, 1), true);
+  final wood = i.b == 'f' ? 1 : .25, inWood = i.b == 'f' ? null : true; // an island may be forest all over
+  add(ResKind.tree, n(area * wood * 1.3e-5, 2), inWood);
+  add(ResKind.bush, n(area * wood * 3.2e-6, 1), inWood);
   final half = i.b == 'm' ? .5 : 1;
   if (i.b == 'd' || i.b == 'm') add(ResKind.cactus, n(area * .75 * half * 1.1e-5, 3), false, 'd');
   if (i.b == 's' || i.b == 'm') add(ResKind.pine, n(area * .75 * half * 1.0e-5, 3), false, 's');
@@ -45,7 +46,7 @@ List<Loot> genLoot(List<Island> islands, String code) {
   final out = <Loot>[];
   var id = 1;
   for (var i = 1; i < islands.length; i++) {
-    final s = islands[i], rnd = seeded('$code@loot$i'), n = math.max(1, jsRound((5 + (rnd() * 4).floor()) * math.min(1, (s.r / homeR) * (s.r / homeR) * 1.3)));
+    final s = islands[i], rnd = seeded('$code@loot$i'), n = math.max(1, jsRound((5 + (rnd() * 4).floor()) * islandFull(s)));
     for (var k = 0, tries = 0; k < n && tries < 800; tries++) {
       final a = rnd() * 6.283, d = 160 + math.sqrt(rnd()) * math.max(100, edgeR(s, a) - 520), x = s.x + math.cos(a) * d, y = s.y + math.sin(a) * d;
       if (out.any((l) => l.isl == i && hypot(l.x - x, l.y - y) < 500)) continue;
@@ -88,7 +89,7 @@ List<Lava> genLava(List<Island> islands, String code, List<Loot> loot) {
   for (var i = 1; i < islands.length; i++) {
     final s = islands[i];
     if (s.b != 'l') continue;
-    for (var t = 0, n = 0; t < 400 && n < 12; t++) {
+    for (var t = 0, n = 0; t < (s.big ? 900 : 400) && n < (s.big ? 24 : 12); t++) {
       final a = rnd() * 6.283, d = 250 + math.sqrt(rnd()) * math.max(100, edgeR(s, a) - 750), x = s.x + math.cos(a) * d, y = s.y + math.sin(a) * d, r = 60 + rnd() * 80;
       if (biomeAt(s, x, y) != 'l' || biomeAt(s, x + math.cos(a) * r, y + math.sin(a) * r) != 'l') continue;
       if (out.any((q) => hypot(q.x - x, q.y - y) < q.r + r + 160) || loot.any((l) => hypot(l.x - x, l.y - y) < r + 420 || hypot(l.cx - x, l.cy - y) < r + 200 || hypot(l.tx - x, l.ty - y) < r + 200)) continue;

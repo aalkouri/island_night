@@ -21,7 +21,7 @@ List<Village> genVillages(List<Island> islands, String code, List<Loot> loot, Li
     for (var i = 1; i < islands.length; i++) {
       final s = islands[i];
       if (!on(s)) continue;
-      for (var t = 0, made = 0; t < tries && made < 2; t++) {
+      for (var t = 0, made = 0; t < tries && made < (s.big ? jsRound(1 + islandFull(s)) : 2); t++) {
         final a = rnd() * 6.283, d = 400 + math.sqrt(rnd()) * math.max(100, edgeR(s, a) - 1000), x = s.x + math.cos(a) * d, y = s.y + math.sin(a) * d;
         if (biomeAt(s, x, y) != ground || !inIsland(s, x, y, 500) || out.any((v) => v.isl == i && hypot(v.x - x, v.y - y) < 1300)) continue;
         if (loot.any((l) => hypot(l.x - x, l.y - y) < 500 || hypot(l.cx - x, l.cy - y) < 400 || hypot(l.tx - x, l.ty - y) < 400)) continue;

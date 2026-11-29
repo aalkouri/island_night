@@ -152,7 +152,7 @@ void main() {
     tester.view.physicalSize = const Size(1200, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    final code = ['ABCD', 'WXYZ', 'QRST', 'MNPL'].firstWhere((c) => World(c).lava.isNotEmpty);
+    final code = [for (var i = 0; i < 99; i++) 'T$i'].firstWhere((c) => 'fsdml'.split('').every((b) => World(c).islands.skip(1).any((i) => i.b == b)));
     final g = IslandGame(code: code), key = GlobalKey(), w = g.world;
     await tester.runAsync(() async {
       await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => RepaintBoundary(key: key, child: GameScreen(game: g))));
@@ -185,7 +185,7 @@ void main() {
     }
 
     g.setZoom(.6);
-    for (final b in ['s', 'd', 'm', 'l']) {
+    for (final b in ['f', 's', 'd', 'm', 'l']) {
       final s = w.islands.firstWhere((s) => s.b == b && s.s > 0);
       final (ux, uy) = homeDir(s.x, s.y);
       await shot('isl_$b', s.x + ux * s.r * .38, s.y + uy * s.r * .38, 20); // where the forest meets the rest

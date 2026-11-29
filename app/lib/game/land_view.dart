@@ -98,8 +98,8 @@ extension _Ground on IslandGame {
         at(far, s.r * 1.5),
         at(far, -s.r * 1.5),
       ], true);
-    final grass = Path.combine(PathOperation.intersect, _poly(s, (a) => edge(a) - 55 + 10 * math.sin(5 * a + .7 + s.s) + 6 * math.sin(11 * a)), wood);
-    final base = s.b == 's' ? _snowP : s.b == 'l' ? _basaltP : _desertP, rnd = mulberry(idx * 977 + 13);
+    final inner = _poly(s, (a) => edge(a) - 55 + 10 * math.sin(5 * a + .7 + s.s) + 6 * math.sin(11 * a)), grass = s.b == 'f' ? inner : Path.combine(PathOperation.intersect, inner, wood);
+    final base = s.b == 'f' ? _sandP : s.b == 's' ? _snowP : s.b == 'l' ? _basaltP : _desertP, rnd = mulberry(idx * 977 + 13);
     final land = _Land(_poly(s, (a) => edge(a) + 10), sand, base, base, 0, [
       if (s.b == 'm') _Layer(Path.combine(PathOperation.intersect, sand, Path()..addPolygon([at(-far, 0), at(far, 0), at(far, -far), at(-far, -far)], true)), _snowP),
       _Layer(grass, _grassP, _rim(0x5925552a, 10)),

@@ -121,7 +121,7 @@ typedef _Room = (double, double, double, double);
   }
 
   for (final (i, s) in islands.indexed) {
-    final n = i == 0 ? 5 : s.r > 2600 ? 1 : s.r > 1200 ? (rnd() < .5 ? 1 : 0) : 0, k = i == 0 ? 1.0 : math.max(.6, math.min(1.0, s.r / 2200));
+    final n = i == 0 ? 5 : s.big ? jsRound(islandFull(s)) : s.r > 2600 ? 1 : s.r > 1200 ? (rnd() < .5 ? 1 : 0) : 0, k = i == 0 ? 1.0 : math.max(.6, math.min(1.0, s.r / 2200));
     for (var m = 0; m < n; m++) {
       for (var t = 0; t < 120; t++) {
         final a = rnd() * 6.283, d = i == 0 ? _campClear + 260 + rnd() * (homeR - 560 - _campClear - 260) : math.sqrt(rnd()) * (edgeR(s, a) - 300);

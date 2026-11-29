@@ -109,7 +109,7 @@ class IslandGame extends Game {
 
   /// Goes on with a saved game. Throws if the save cannot be read.
   IslandGame.load(Map<String, dynamic> m, {this.sound, Art? art, this.profile, this.artReady})
-      : world = World((m['world'] as Map)['code'] as String),
+      : world = World((m['world'] as Map)['code'] as String, map: (m['world'] as Map)['map'] as int? ?? 2),
         art = art ?? Art() {
     world.restore(m['world'] as Map<String, dynamic>);
     me = world.players.first;
