@@ -137,7 +137,11 @@ extension Saving on World {
       p.gear.addAll((q['gear'] as List).cast<String>());
       for (final n in q['slots'] as List) {
         final k = _named(DropKind.values, n);
-        if (k != null) p.slots.add(k);
+        if (k == DropKind.foot) {
+          p.bag[k!] = 1; // older saves kept the rabbit's foot in a slot
+        } else if (k != null) {
+          p.slots.add(k);
+        }
       }
       p.gems.addAll((q['gems'] as Map).cast<String, int>());
       (q['bag'] as Map).forEach((n, v) {

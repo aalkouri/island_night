@@ -60,8 +60,9 @@ class Res {
 enum DropKind {
   wood('🪵', 'Wood'), stone('🪨', 'Rocks'), food('🍓', 'Berries'), gold('🥇', 'Gold ore'), meat('🥩', 'Meat'), pelt('🐺', 'Wolf pelt'), scrap('🔩', 'Metal scrap'), diamond('💎', 'Diamond'),
   apelt('🦺', 'Alpha pelt'), fish1('🐟', 'Common fish'), fish2('🐠', 'Rare fish'), fish3('🐡', 'Legendary fish'), ammoP('🔸', 'Pistol rounds'), ammoR('🔹', 'Rifle rounds'),
+  foot('🐾', "Lucky rabbit's foot"),
   // these go into your 3 slots instead of the bag
-  foot('🐾', "Lucky rabbit's foot"), juice('🧃', 'Berry Juice', 'Heals 40 HP right away.'), steak('🍖', 'Steak Dinner', 'Heals 80 HP right away.'), tea('🍵', 'Berry Tea', '+25% movement speed for 60 seconds.'), trap('🪤', 'Trap'),
+  juice('🧃', 'Berry Juice', 'Heals 40 HP right away.'), steak('🍖', 'Steak Dinner', 'Heals 80 HP right away.'), tea('🍵', 'Berry Tea', '+25% movement speed for 60 seconds.'), trap('🪤', 'Trap'),
   fishc('🍤', 'Grilled Fish', 'Heals 50 HP, and a little more for 15 seconds.'), fishr('🥘', 'Fish Stew', 'Heals you to full, and keeps healing you for 30 seconds.'), fishl('🍣', 'Golden Sashimi', 'You take no damage at all for 10 seconds.'),
   boat('⛵', 'Boat'), sloop('🚤', 'Sloop'), galleon('🛳️', 'Galleon'), campfire('🔥', 'Campfire');
 
@@ -71,7 +72,7 @@ enum DropKind {
   String get said => this == gold ? 'gold ore' : emoji;
 
   final String emoji, title, about;
-  bool get item => index >= foot.index;
+  bool get item => index >= juice.index;
 }
 
 class Drop {
@@ -676,7 +677,7 @@ class World {
       for (final p in players) {
         if (p.down || hypot(p.x - d.x, p.y - d.y) >= 30) continue;
         if (d.kind.item) {
-          if (p.slots.length >= slotCap(p) || (d.kind == DropKind.foot && p.slots.contains(DropKind.foot))) continue;
+          if (p.slots.length >= slotCap(p)) continue;
           p.slots.add(d.kind);
         } else if (d.kind == DropKind.diamond) {
           _award(p, 1, 'finds');

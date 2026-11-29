@@ -455,7 +455,7 @@ class IslandGame extends Game {
         case PickupEv(:final drop, :final player):
           _flyers.add(_Flyer(drop, player));
           if (player == me.id) {
-            if (drop.kind.item) {
+            if (drop.kind.item || drop.kind == DropKind.foot) {
               _float(me.x, me.y - 40, drop.kind.title, const Color(0xffffffff));
             } else if (drop.kind != DropKind.diamond) {
               _got[drop.kind] = (_got[drop.kind] ?? 0) + 1;

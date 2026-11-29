@@ -243,8 +243,6 @@ extension Crafting on World {
     if (p.down || i >= p.slots.length) return _no('');
     final k = p.slots[i];
     switch (k) {
-      case DropKind.foot:
-        return _no("Your lucky rabbit's foot. Hold on to it.");
       case DropKind.trap:
         if (p.boat != null) return _no('Not from a boat.');
         if (fireNear(p.x, p.y, StructKind.trap.fireClear) != null) return _no('Too close to the fire.');

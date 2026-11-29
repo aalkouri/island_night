@@ -123,6 +123,13 @@ void main() {
     run(w, 2);
     expect(p.hp, lessThan(p.maxHp));
   });
+  test("a lucky rabbit's foot goes in the bag, not in a slot", () {
+    final w = World('FOOT'), p = w.addPlayer(classes.first);
+    p.slots.addAll([DropKind.juice, DropKind.juice, DropKind.juice]); // even with no slot free
+    w.drops.add(Drop(901, DropKind.foot, p.x, p.y));
+    w.tick(1 / 30);
+    expect([p.bag[DropKind.foot], p.slots.length, w.drops.any((d) => d.id == 901)], [1, 3, false]);
+  });
   test('rabbits run away and leave meat', () {
     final w = World('ABCD'), p = w.addPlayer();
     run(w, .1);
