@@ -299,7 +299,7 @@ void main() {
     await shot('shark_leap', 0, 0, 20, frames: 24, move: false);
     w.sharks.clear();
     // rowing: one person moves the front oar, two move both
-    final row = w.boats[0];
+    final row = w.boats[0], w3 = w.boats[2];
     b.riders.clear();
     g.me
       ..boat = row
@@ -317,10 +317,52 @@ void main() {
       }
     }
     g.stickAt = g.stickTo = null;
-    g.setZoom(zoom);
+    // every boat from four sides, alone and full, with everyone inside it
+    row.riders.clear();
+    final mates = [for (var i = 0; i < 3; i++) w.addPlayer(classes[i + 1])];
+    await tester.runAsync(() async {
+      for (final m in mates) {
+        await g.meet(m);
+      }
+    });
+    for (final (i, k) in [DropKind.boat, DropKind.sloop, DropKind.galleon].indexed) {
+      final q = w.boats[i];
+      w.boats
+        ..clear()
+        ..add(q);
+      for (final (j, a) in [0.0, 1.5708, 3.1416, -1.5708].indexed) {
+        final all = j == 0 || j == 1 || j == 3;
+        q
+          ..life = q.def.life * [1.0, .5, .9, .2][j]
+          ..angle = a
+          ..x = x
+          ..y = y
+          ..riders.clear()
+          ..riders.add(g.me.id);
+        g.me.boat = q;
+        for (final (n, m) in mates.indexed) {
+          final on = all && n + 1 < q.def.riders && j != 1;
+          m
+            ..hp = m.maxHp
+            ..isl = -1
+            ..x = on ? x : x + 9000
+            ..y = y
+            ..boat = on ? q : null;
+          if (on) q.riders.add(m.id);
+        }
+        await shot('ride_${k.name}$j', 0, 0, 20, frames: 70, move: false);
+      }
+      w.boats
+        ..clear()
+        ..addAll([row, b, if (i < 2) w3]);
+    }
+    for (final m in mates) {
+      w.players.remove(m);
+    }
     row.riders.clear();
     b.riders.clear();
     g.me.boat = null;
+    g.setZoom(zoom);
     // a boat is shown before it is put down
     w.boats.clear();
     g.me.facing = 0;

@@ -25,7 +25,7 @@ class Shark {
   Shark(this.id, this.x, this.y, this.facing, this.target);
   final int id;
   final Boat target;
-  double x, y, facing, cd = 2, bite = 0, ttl = 100, out = -1; // out: diving away
+  double x, y, facing, cd = 2, bite = 0, slow = 0, ttl = 100, out = -1; // slow: just after a bite; out: diving away
 }
 
 class Pool {
@@ -203,6 +203,7 @@ extension Sea on World {
       s.ttl -= dt;
       s.cd -= dt;
       s.bite -= dt;
+      s.slow -= dt;
       final b = s.target;
       if (!boats.contains(b) || b.riders.isEmpty || s.ttl <= 0 || nearestShore(b.x, b.y).$2 < 450) {
         s.out = 0;
@@ -211,7 +212,7 @@ extension Sea on World {
       final dx = b.x - s.x, dy = b.y - s.y, d = math.max(.01, hypot(dx, dy));
       s.facing = math.atan2(dy, dx);
       if (d > 70) {
-        final nx = s.x + dx / d * 205 * dt, ny = s.y + dy / d * 205 * dt;
+        final v = s.slow > 0 ? 205 * .7 : 205.0, nx = s.x + dx / d * v * dt, ny = s.y + dy / d * v * dt;
         if (isWater(nx, ny)) {
           s.x = nx;
           s.y = ny;
@@ -219,6 +220,7 @@ extension Sea on World {
       } else if (s.cd <= 0) {
         s.cd = 4;
         s.bite = .4;
+        s.slow = 1;
         b.life -= b.def.life * .25;
         events.add(BiteEv(b));
       }

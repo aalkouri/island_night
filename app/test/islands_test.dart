@@ -127,6 +127,24 @@ void main() {
     run(w, .2);
     expect([p.down, w.over, w.boats.length], [true, true, 0]);
   });
+  test('a shark is 30% slower for a second after it bites', () {
+    final (w, _, b) = afloat();
+    run(w, .1);
+    final s = Shark(801, b.x + 60, b.y, 0, b)..cd = 0;
+    w.sharks.add(s);
+    run(w, .04);
+    expect(w.events.whereType<BiteEv>(), isNotEmpty);
+    double swim(double t) {
+      s.x = b.x + 400;
+      s.y = b.y;
+      run(w, t);
+      return 400 - (s.x - b.x);
+    }
+
+    final hurt = swim(.5);
+    run(w, .6);
+    expect(hurt / swim(.5), closeTo(.7, .05));
+  });
   test('at sea no land creature comes after you, and a night storm wears the boat', () {
     final (w, p, b) = afloat();
     w.clock = 121;

@@ -476,7 +476,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           Wrap(spacing: 8, runSpacing: 6, children: [
             _chip('${['☀️ Day', '🌇 Dusk', '🌙 Night'][h.phase]} ${h.day} · ${h.secsLeft}s'),
             _chip('🔥 Lv ${h.lvl} · ${h.fuel}/${h.fuelMax}', bar: h.fuel / h.fuelMax),
-            if (h.boat >= 0) _chip('⛵ ${(h.boat * 100).ceil()}%', bar: h.boat, col: const Color(0xff4fc3f7)),
             _chip([
               for (final k in DropKind.values)
                 if (k.index < 3 || (h.bag[k] ?? 0) > 0 && k != DropKind.ammoP && k != DropKind.ammoR) '${k.emoji} ${h.bag[k] ?? 0}'

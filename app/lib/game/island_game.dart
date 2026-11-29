@@ -32,7 +32,7 @@ class Hud {
   int slotCap = slotMax;
   int level = 1, tea = 0;
   String ability = '', gun = ''; // emoji, empty without one
-  double abilityCd = 0, boat = -1; // boat: how much is left of it, 0..1
+  double abilityCd = 0;
   bool reloading = false, aboard = false, locked = false;
   int best = 0;
   Recipe? placing;
@@ -98,6 +98,7 @@ class _Who {
   bool struck = false;
   double px = 0, py = 0, x = 0, y = 0, speed = 0, walk = 0, dust = 0, fall = 0, swingT = -1, swingA = 0, reload = 0, work = 0; // work: how long the axe or pickaxe stays in the hand, in place of a gun
   String view = 'front', tool = '';
+  Offset seat = Offset.zero; // aboard: how far from there they are drawn
   double flip = 1;
 }
 
@@ -764,7 +765,6 @@ class IslandGame extends Game {
         ..abilityCd = me.abilityCd
         ..gun = gun == null ? (Gun.values.any((g) => me.gear.contains(g.name)) ? '⚔️' : '') : '${gun.emoji} ${me.mag[gun]}/${me.bag[gun.ammo]}'
         ..reloading = gun != null && me.reload > 0
-        ..boat = me.boat == null ? -1 : me.boat!.life / me.boat!.def.life
         ..placing = placing
         ..problem = placing != null ? world.problem(me, placing!) : _placingBoat ? world.boatProblem(me) : null
         ..gems = Map.of(me.gems);
@@ -1038,6 +1038,8 @@ class IslandGame extends Game {
       items.add(_Item(v.m.air ? v.y + 300 : v.y, (c) => _drawMob(c, v)));
     }
     for (final p in world.players) {
+      if (p.boat != null && _floats[p.boat] != null && p.boat!.riders.contains(p.id)) continue; // drawn inside the boat
+      _who[p.id]!.seat = Offset.zero;
       items.add(_Item(_who[p.id]!.y, (c) => _drawPlayer(c, p)));
     }
     items.sort((a, b) => a.y.compareTo(b.y));
@@ -1195,19 +1197,26 @@ class IslandGame extends Game {
     for (final p in world.players) {
       final w = _who[p.id]!;
       if (!_onScreen(w.x, w.y, hw, hh)) continue;
-      final f = _clamp(p.hp / p.maxHp, 0, 1), y = w.y - 50;
-      c.drawRRect(RRect.fromLTRBR(w.x - 23, y, w.x + 23, y + 8, const Radius.circular(4)), back);
-      if (f > 0) c.drawRRect(RRect.fromLTRBR(w.x - 21.5, y + 1.5, w.x - 21.5 + 43 * f, y + 6.5, const Radius.circular(2.5)), full..color = Color(f < .25 ? 0xffff5252 : 0xff66bb6a));
+      final f = _clamp(p.hp / p.maxHp, 0, 1), px = w.x + w.seat.dx, py = w.y + w.seat.dy, y = py - 50;
+      c.drawRRect(RRect.fromLTRBR(px - 23, y, px + 23, y + 8, const Radius.circular(4)), back);
+      if (f > 0) c.drawRRect(RRect.fromLTRBR(px - 21.5, y + 1.5, px - 21.5 + 43 * f, y + 6.5, const Radius.circular(2.5)), full..color = Color(f < .25 ? 0xffff5252 : 0xff66bb6a));
       if (p.name.isNotEmpty) {
-        final n = _label(p.name, 13), x0 = w.x - n.width / 2, ny = y - n.height - 2;
+        final n = _label(p.name, 13), x0 = px - n.width / 2, ny = y - n.height - 2;
         n.paint(c, Offset(x0, ny));
         if (p.best > 0) {
           final b = _label('${p.best}', 13, const Color(0xff4fc3f7)); // the longest run
           b.paint(c, Offset(x0 - 4 - b.width, ny));
         }
       }
+      final boat = p == me ? p.boat : null;
+      if (boat != null) {
+        final g = _clamp(boat.life / boat.def.life, 0, 1), x = px + 40, top = py - 36, sail = _label('⛵', 12);
+        sail.paint(c, Offset(x + 3.5 - sail.width / 2, top - sail.height - 1));
+        c.drawRRect(RRect.fromLTRBR(x, top, x + 7, top + 44, const Radius.circular(3.5)), back);
+        c.drawRRect(RRect.fromLTRBR(x + 1.5, top + 42.5 - 41 * g, x + 5.5, top + 42.5, const Radius.circular(2)), full..color = Color(g > .6 ? 0xff66bb6a : g > .3 ? 0xffffee58 : 0xffff5252));
+      }
       if (p != me || p.sta >= p.staMost * .99 && !p.tired) continue;
-      final g = _clamp(p.sta / p.staMost, 0, 1), x = w.x + 40, top = w.y - 36;
+      final g = _clamp(p.sta / p.staMost, 0, 1), x = px + (boat == null ? 40 : 54), top = py - 36;
       c.drawRRect(RRect.fromLTRBR(x, top, x + 7, top + 44, const Radius.circular(3.5)), back);
       c.drawRRect(RRect.fromLTRBR(x + 1.5, top + 42.5 - 41 * g, x + 5.5, top + 42.5, const Radius.circular(2)), full..color = Color(p.tired ? (math.sin(t * 12) > 0 ? 0xffff5252 : 0xffb71c1c) : g < .3 ? 0xffffb74d : 0xffffee58));
     }
@@ -1284,6 +1293,7 @@ class IslandGame extends Game {
     for (var i = 0; i < _fly.length ~/ 3; i++) {
       final ph = _fly[i * 3 + 2] * tau, x = camX + (_fly[i * 3] * 2 - 1) * hw + math.sin(t * .6 + ph) * 40, y = camY + (_fly[i * 3 + 1] * 2 - 1) * hh + math.cos(t * .5 + ph) * 30;
       if (!_near.any((e) => inIsland(world.islands[e.$1], x, y, 30))) continue; // only over land
+      if (world.fires.any((f) => hypot(f.x - x, f.y - y) < f.range + 14)) continue; // and not in the light of a campfire
       tr.add(RSTransform.fromComponents(rotation: 0, scale: .14, anchorX: 64, anchorY: 64, translateX: x, translateY: y));
       cl.add(const Color(0xffd8ff6a).withValues(alpha: nk * (.4 + .6 * math.sin(t * 1.7 + ph).abs())));
     }

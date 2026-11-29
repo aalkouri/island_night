@@ -244,7 +244,7 @@ void main() {
     w.clock = 11;
     final boat = Boat(900, DropKind.boat, 0, 0, 0);
     w.boats.add(boat);
-    var home = false;
+    var home = false, near = false;
     for (var i = 0; i < 900 * 3 && !(home && w.vendor == null); i++) {
       p
         ..hp = p.maxHp
@@ -270,7 +270,9 @@ void main() {
       w.over = false;
       if (w.clock > 115) w.clock = 112;
       run(w, .5);
-      home |= w.vendor?.st == VendorState.home;
+      final last = w.vendor;
+      if (last == null && near) home = true;
+      near = last != null && last.st == VendorState.sailHome && hypot(last.bx - last.hx, last.by - last.hy) < 260; // last seen just off his own shore
     }
     expect(home, isTrue);
   });
@@ -286,10 +288,7 @@ void main() {
         for (var k = 0; k < 8; k++) {
           final a = k * math.pi / 4 + .1, d = c.w + c.h, x = c.x + math.cos(a) * d, y = c.y + math.sin(a) * d, tx = c.x * 2 - x, ty = c.y * 2 - y;
           if (w.isWater(x, y) || w.isWater(tx, ty) || w.cabinAt(x, y, 40) != null || w.cabinAt(tx, ty, 40) != null) continue;
-          final v = Vendor(1, 1, c.isl, w.fires.first, w.loot.first, x, y, 0, x, y)..st = VendorState.walkHome;
-          v.home
-            ..tx = tx
-            ..ty = ty;
+          final v = Vendor(1, 1, c.isl, w.fires.first, w.loot.first, tx, ty, 0, x, y)..st = VendorState.walkBack;
           w
             ..vendor = v
 
@@ -299,13 +298,13 @@ void main() {
             ..x = x
             ..y = y;
           var len = 0.0;
-          for (var i = 0; i < 6000 && v.st == VendorState.walkHome; i++) {
+          for (var i = 0; i < 6000 && v.st == VendorState.walkBack; i++) {
             final ox = v.x, oy = v.y;
             w.stepVendor(1 / 30);
-            len += hypot(v.x - ox, v.y - oy);
-            if (w.cabinAt(v.x, v.y, 15) != null) fail('in a cabin: $code ${c.id} from side $k');
+            if (v.st == VendorState.walkBack) len += hypot(v.x - ox, v.y - oy);
+            if (v.st == VendorState.walkBack && w.cabinAt(v.x, v.y, 15) != null) fail('in a cabin: $code ${c.id} from side $k');
           }
-          expect(v.st, VendorState.home, reason: '$code ${c.id} side $k did not arrive');
+          expect(v.st, VendorState.sailHome, reason: '$code ${c.id} side $k did not arrive');
           expect(len, lessThan(d * 2 * 1.9));
           walks++;
           if (len > d * 2 + 20) round++;

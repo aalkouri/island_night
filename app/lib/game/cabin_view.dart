@@ -389,22 +389,8 @@ extension _CabinPictures on IslandGame {
   }
 
   void _vendorItems(Canvas c, List<_Item> items, Vendor v, double hw, double hh) {
-    final f = _floats[v], bx = f?.x ?? v.bx, by = f?.y ?? v.by, ba = f?.a ?? v.ba, at = _vendorAt(v), x = at.dx, y = at.dy;
-    if (_onScreen(bx, by, hw + 60, hh + 60)) {
-      items.add(_Item(by - (v.sailing ? 4 : 0), (c) {
-        final len = _boatLen[DropKind.boat]!;
-        c.drawOval(Rect.fromCenter(center: Offset(bx, by + 8), width: len * .95, height: len * .42), Paint()..color = const Color(0x40041a2b));
-        c.save();
-        c.translate(bx, by + math.sin(t * 1.6 + v.id) * 1.5);
-        c.rotate(ba);
-        c.scale(1, f?.flip ?? (math.cos(ba) < 0 ? -1 : 1));
-        _rowBoat(c, _floats[v], false);
-        c.restore();
-      }));
-    }
-    if (!_onScreen(x, y, hw, hh)) return;
-    if (!v.sailing) _shadowAt(c, x, y + 8, .9, .5);
-    items.add(_Item(y, (c) {
+    final f = _floats[v], bx = f?.x ?? v.bx, by = f?.y ?? v.by, at = _vendorAt(v), x = at.dx, y = at.dy;
+    void him(Canvas c) {
       final cx = math.cos(v.facing), side = cx.abs() > math.sin(v.facing).abs(), im = art.spr['survivor_${side ? 'side' : math.sin(v.facing) > 0 ? 'front' : 'back'}']!;
       final b = math.sin(t * (v.walking ? 9 : 2.4)), lift = v.walking ? b.abs() * 3 : 0.0;
       c.save();
@@ -422,11 +408,32 @@ extension _CabinPictures on IslandGame {
       }
       final p = _label('${traders[v.type]!.emoji} ${v.name}', 14);
       p.paint(c, Offset(x - p.width / 2, y - 62));
-      if (v.st == VendorState.trade || v.st == VendorState.home) {
+      if (v.st == VendorState.trade) {
         final e = _label('❗', 20);
         e.paint(c, Offset(x - e.width / 2, y - 88 + math.sin(t * 5) * 3));
       }
-    }));
+    }
+
+    final aboard = v.sailing && f != null;
+    if (f != null && _onScreen(bx, by, hw + 60, hh + 60)) {
+      items.add(_Item(by - (v.sailing ? 4 : 0), (c) {
+        final (bob, lean) = _sway(f, false, true);
+        _boatShadow(c, DropKind.boat, f);
+        c.save();
+        c.translate(bx, by + bob);
+        c.rotate(lean);
+        _boatPic(c, DropKind.boat, f.view, f.flip, f: f, riders: aboard ? 1 : 0, draw: (_, feet) {
+          c.save();
+          c.translate(feet.dx - x, feet.dy - 10 - y);
+          him(c);
+          c.restore();
+        });
+        c.restore();
+      }));
+    }
+    if (aboard || !_onScreen(x, y, hw, hh)) return;
+    _shadowAt(c, x, y + 8, .9, .5);
+    items.add(_Item(y, him));
   }
 
   /// What lies around a loot spot.

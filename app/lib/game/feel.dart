@@ -248,20 +248,13 @@ extension _Feel on IslandGame {
   /// The boat you are about to put in the water.
   void _boatGhost(Canvas c) {
     final (x, y) = world.boatSpot(me);
-    final k = me.slots[boatSlot], im = art.spr[k.name]!, len = _boatLen[k]!, ok = world.boatProblem(me) == null;
+    final k = me.slots[boatSlot], ok = world.boatProblem(me) == null, cx = math.cos(me.facing), sn = math.sin(me.facing);
     final p = Paint()
       ..color = Color.fromRGBO(255, 255, 255, .55 + math.sin(t * 5) * .1)
       ..colorFilter = ColorFilter.mode(Color(ok ? 0xff8dff9a : 0xffff7a70), BlendMode.modulate);
     c.save();
     c.translate(x, y);
-    if (k == DropKind.boat) {
-      c.rotate(me.facing);
-      c.scale(1, math.cos(me.facing) < 0 ? -1 : 1);
-      _rowBoat(c, null, false, p);
-    } else {
-      c.scale(math.cos(me.facing) < 0 ? -1 : 1, 1);
-      _pic(c, im, len, len * im.height / im.width, .5, .8, p);
-    }
+    _boatPic(c, k, cx.abs() >= sn.abs() ? 0 : sn > 0 ? 2 : 1, cx < 0 ? -1 : 1, p: p);
     c.restore();
   }
 

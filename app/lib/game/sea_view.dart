@@ -8,7 +8,8 @@ class _Float {
         py = y;
   final double ph;
   double px, py, x, y, a, flip = 1, wake = 0, speed = 0, row = 0, rowing = 0; // row: where the oars are in their stroke; rowing: 0 at rest, 1 at full swing
-  int mode = 0; // a shark: 0 just a fin, 1 leaping out, 2 swimming, 3 leaping back under
+  // (view: how a boat is seen: 0 from the side, 1 from behind, 2 from the front)
+  int view = 0, mode = 0; // a shark: 0 just a fin, 1 leaping out, 2 swimming, 3 leaping back under
   double mt = 0;
   bool splashed = false;
 }
@@ -22,6 +23,33 @@ class _Blast {
 
 const _boatLen = {DropKind.boat: 106.0, DropKind.sloop: 132.0, DropKind.galleon: 166.0};
 
+/// A boat seen from one way: its picture, how tall it is drawn, where its middle is in it, the top of what is nearest to you
+/// (it hides the riders from there down, so that they stand inside) and where the riders' feet are. All as parts of the picture.
+class _BoatLook {
+  const _BoatLook(this.pic, this.h, this.ay, this.rim, this.seats);
+  final String pic;
+  final double h, ay;
+  final List<Offset> rim, seats;
+}
+
+const _flat1 = [Offset(0, .75), Offset(1, .75)], _flat2 = [Offset(0, .787), Offset(1, .787)], _flat3 = [Offset(0, .755), Offset(1, .755)];
+const _boatLooks = {
+  DropKind.boat: [
+    _BoatLook('boat_hull', 71, .5, [Offset(0, .28), Offset(.1, .29), Offset(.15, .38), Offset(.22, .43), Offset(.3, .46), Offset(.42, .505), Offset(.55, .535), Offset(.7, .53), Offset(.8, .495), Offset(.9, .43), Offset(1, .36)], [Offset(.64, .76), Offset(.36, .72)]),
+    _BoatLook('boat_back', 98, .55, _flat3, [Offset(.5, .91), Offset(.5, .62)]),
+    _BoatLook('boat_front', 98, .5, [Offset(0, .42), Offset(.1, .5), Offset(.14, .57), Offset(.25, .655), Offset(.4, .73), Offset(.42, .69), Offset(.58, .69), Offset(.6, .73), Offset(.75, .655), Offset(.86, .57), Offset(.9, .5), Offset(1, .42)], [Offset(.5, .9), Offset(.5, .58)]),
+  ],
+  DropKind.sloop: [
+    _BoatLook('sloop', 145, .8, [Offset(0, .67), Offset(.05, .685), Offset(.12, .71), Offset(.22, .745), Offset(.32, .76), Offset(.45, .762), Offset(.6, .74), Offset(.71, .7), Offset(.74, .66), Offset(.85, .615), Offset(.93, .58), Offset(1, .54)], [Offset(.28, .88), Offset(.68, .84), Offset(.46, .88)]),
+    _BoatLook('sloop_back', 154, .74, _flat2, [Offset(.5, .91), Offset(.27, .82), Offset(.73, .82)]),
+    _BoatLook('sloop_front', 154, .72, [Offset(0, .6), Offset(.06, .64), Offset(.1, .67), Offset(.2, .725), Offset(.35, .775), Offset(.45, .8), Offset(.55, .8), Offset(.65, .775), Offset(.8, .725), Offset(.9, .67), Offset(.94, .64), Offset(1, .6)], [Offset(.5, .91), Offset(.27, .83), Offset(.73, .83)]),
+  ],
+  DropKind.galleon: [
+    _BoatLook('galleon', 182, .8, [Offset(0, .625), Offset(.27, .67), Offset(.29, .692), Offset(.43, .7), Offset(.48, .768), Offset(.7, .745), Offset(.755, .68), Offset(.91, .62), Offset(1, .54)], [Offset(.59, .87), Offset(.37, .8), Offset(.82, .775), Offset(.49, .85)]),
+    _BoatLook('galleon_back', 206, .78, _flat1, [Offset(.5, .845), Offset(.26, .81), Offset(.74, .81), Offset(.5, .7)]),
+    _BoatLook('galleon_front', 206, .76, [Offset(0, .63), Offset(.08, .66), Offset(.12, .71), Offset(.2, .755), Offset(.3, .775), Offset(.42, .785), Offset(.46, .745), Offset(.54, .745), Offset(.58, .785), Offset(.7, .775), Offset(.8, .755), Offset(.88, .71), Offset(.92, .66), Offset(1, .63)], [Offset(.5, .86), Offset(.25, .81), Offset(.75, .81), Offset(.5, .7)]),
+  ],
+};
 
 /// The rowing boat's oars, back and front: where the picture goes on the boat's, and the point it turns around.
 const _oars = [(102.0, 79.0, 115.0, 100.0), (195.0, 89.0, 209.0, 111.0)];
@@ -63,6 +91,12 @@ extension _SeaPictures on IslandGame {
       f.a += angDiff(a, f.a) * math.min(1, dt * 8);
       if (dt > 0) f.speed += (hypot(f.x - ox, f.y - oy) / dt - f.speed) * math.min(1, dt * 6);
       final cx = math.cos(f.a);
+      final sn = math.sin(f.a);
+      if (f.view == 0 ? cx.abs() < sn.abs() * .8 : cx.abs() <= sn.abs() * 1.25) {
+        f.view = sn > 0 ? 2 : 1;
+      } else {
+        f.view = 0;
+      }
       if (cx < -.2) f.flip = -1;
       if (cx > .2) f.flip = 1;
       return f;
@@ -138,23 +172,73 @@ extension _SeaPictures on IslandGame {
     }
   }
 
-  /// The rowing boat, with its bow to the right: one person moves the front oar, two move both.
-  void _rowBoat(Canvas c, _Float? f, bool both, [Paint? p]) {
-    final im = art.spr['boat_hull']!;
-    _pic(c, im, im.width * _oarK, im.height * _oarK, .5, .5, p);
-    for (final (i, (x, y, px, py)) in _oars.indexed) {
-      final on = f == null || i == 0 && !both ? 0.0 : f.rowing, oar = art.spr['oar$i']!, ph = f?.row ?? 0;
-      for (final (ax, ay, k) in [(_farOars[i].$1, _farOars[i].$2, -_farK), (px, py, 1.0)]) {
+  /// A boat around its middle, with its riders (if any) standing inside. [draw] draws the rider whose feet are at a place.
+  void _boatPic(Canvas c, DropKind kind, int view, double flip, {Paint? p, _Float? f, bool both = false, int riders = 0, void Function(int i, Offset feet)? draw}) {
+    final look = _boatLooks[kind]![view], im = art.spr[look.pic]!, h = look.h, w = h * im.width / im.height, side = view == 0, fx = side ? flip : 1.0;
+    Offset at(Offset o) => Offset((o.dx - .5) * w, (o.dy - look.ay) * h);
+    void flipped(VoidCallback f) {
+      c.save();
+      c.scale(fx, 1);
+      f();
+      c.restore();
+    }
+
+    flipped(() {
+      _pic(c, im, w, h, .5, look.ay, p);
+      if (kind == DropKind.boat && side) _sideOars(c, f, both, true, p);
+    });
+    if (riders > 0) {
+      final seats = [for (var i = 0; i < math.min(riders, look.seats.length); i++) (i, at(look.seats[i]))]..sort((a, b) => a.$2.dy.compareTo(b.$2.dy));
+      for (final (i, o) in seats) {
+        draw!(i, Offset(o.dx * fx, o.dy));
+      }
+      flipped(() {
+        c.clipPath(Path()..addPolygon([for (final o in look.rim) at(o), at(const Offset(1, 1.02)), at(const Offset(0, 1.02))], true));
+        _pic(c, im, w, h, .5, look.ay, p);
+      });
+    }
+    if (kind != DropKind.boat) return;
+    if (side) return flipped(() => _sideOars(c, f, both, false, p));
+    for (final (i, (x, y)) in (view == 1 ? const [(.13, .36), (.05, .56)] : const [(.13, .28), (.05, .47)]).indexed) {
+      final on = f == null || i == 0 && !both ? 0.0 : f.rowing, oar = art.spr['oar1']!, ph = f?.row ?? 0, o = at(Offset(x, y)), fwd = view == 1 ? -1 : 1;
+      for (final s in const [-1.0, 1.0]) {
         c.save();
-        c.translate((ax - 144) * _oarK, (ay - 96.5) * _oarK);
-        c.scale(1, k);
-        c.rotate(math.sin(ph) * .5 * on); // forward, then back through the water
+        c.translate(-o.dx * s, o.dy);
+        c.scale(s, 1);
+        c.rotate(-1.15 - math.sin(ph) * .5 * on * fwd); // out to the side, forward and back through the water
         c.scale(1, 1 - math.max(0, -math.cos(ph)) * .26 * on); // out of the water on the way forward
-        c.translate((x - px) * _oarK, (y - py) * _oarK);
-        _pic(c, oar, oar.width * _oarK, oar.height * _oarK, 0, 0, p);
+        _pic(c, oar, oar.width * _oarK, oar.height * _oarK, .5, .2, p);
         c.restore();
       }
     }
+  }
+
+  /// The rowing boat's oars from the side, on its far or its near side: one person moves the front one, two move both.
+  void _sideOars(Canvas c, _Float? f, bool both, bool far, Paint? p) {
+    for (final (i, (x, y, px, py)) in _oars.indexed) {
+      final on = f == null || i == 0 && !both ? 0.0 : f.rowing, oar = art.spr['oar$i']!, ph = f?.row ?? 0;
+      c.save();
+      c.translate(((far ? _farOars[i].$1 : px) - 144) * _oarK, ((far ? _farOars[i].$2 : py) - 96.5) * _oarK);
+      c.scale(1, far ? -_farK : 1);
+      c.rotate(math.sin(ph) * .5 * on); // forward, then back through the water
+      c.scale(1, 1 - math.max(0, -math.cos(ph)) * .26 * on); // out of the water on the way forward
+      c.translate((x - px) * _oarK, (y - py) * _oarK);
+      _pic(c, oar, oar.width * _oarK, oar.height * _oarK, 0, 0, p);
+      c.restore();
+    }
+  }
+
+  /// What the sea does to a boat: how far it is lifted and how it leans. The rowing boat also turns a little towards where it is going.
+  (double, double) _sway(_Float f, bool storm, bool small) {
+    final bob = math.sin(t * (storm ? 3.4 : 1.6) + f.ph) * (storm ? 6 : 1.5), wob = storm ? math.sin(t * 2.6 + f.ph) * .09 + math.sin(t * 6.1 + f.ph * 2) * .035 : math.sin(t * 1.3 + f.ph) * .012;
+    final ahead = f.view == 1 ? -math.pi / 2 : f.view == 2 ? math.pi / 2 : f.flip > 0 ? 0.0 : math.pi;
+    return (bob, wob + (small ? angDiff(f.a, ahead) * .25 : 0));
+  }
+
+  void _boatShadow(Canvas c, DropKind kind, _Float f) {
+    final len = _boatLen[kind]!, look = _boatLooks[kind]![f.view], im = art.spr[look.pic]!, w = look.h * im.width / im.height;
+    final r = f.view == 0 ? Rect.fromCenter(center: Offset(f.x, f.y + 8), width: len * .95, height: len * .42) : Rect.fromCenter(center: Offset(f.x, f.y + (1 - look.ay) * look.h - w * .42), width: w * 1.1, height: w);
+    c.drawOval(r, Paint()..color = const Color(0x40041a2b));
   }
 
   void _splash(double x, double y, [bool big = false]) {
@@ -191,7 +275,7 @@ extension _SeaPictures on IslandGame {
   void _boatItems(List<_Item> items, double hw, double hh) {
     for (final b in world.boats) {
       final f = _floats[b];
-      if (f != null && _onScreen(f.x, f.y, hw + 100, hh + 100)) items.add(_Item(f.y - 40, (c) => _drawBoat(c, b, f)));
+      if (f != null && _onScreen(f.x, f.y, hw + 100, hh + 160)) items.add(_Item(f.y - 40, (c) => _drawBoat(c, b, f)));
     }
     for (final s in world.sharks) {
       final f = _floats[s];
@@ -200,24 +284,26 @@ extension _SeaPictures on IslandGame {
   }
 
   void _drawBoat(Canvas c, Boat b, _Float f) {
-    final im = art.spr[b.kind.name]!, len = _boatLen[b.kind]!, h = len * im.height / im.width, k = _clamp(b.life / b.def.life, 0, 1);
-    final bob = math.sin(t * (b.storm ? 3.4 : 1.6) + f.ph) * (b.storm ? 6 : 1.5), wob = b.storm ? math.sin(t * 2.6 + f.ph) * .09 + math.sin(t * 6.1 + f.ph * 2) * .035 : 0.0;
+    final len = _boatLen[b.kind]!, k = _clamp(b.life / b.def.life, 0, 1);
+    final (bob, lean) = _sway(f, b.storm, b.kind == DropKind.boat);
     final p = Paint()..filterQuality = FilterQuality.medium;
     if (k < .6) p.colorFilter = ColorFilter.mode(Color.lerp(const Color(0xff7a6a5c), const Color(0xffffffff), k / .6)!, BlendMode.modulate);
-    c.drawOval(Rect.fromCenter(center: Offset(f.x, f.y + 8), width: len * .95, height: len * .42), Paint()..color = const Color(0x40041a2b));
+    final riders = [for (final id in b.riders) ...world.players.where((q) => q.id == id)];
+    _boatShadow(c, b.kind, f);
     c.save();
     c.translate(f.x, f.y + bob);
-    if (b.kind == DropKind.boat) {
-      c.rotate(f.a + wob);
-      c.scale(1, f.flip);
-      _rowBoat(c, f, b.riders.length > 1, p);
-    } else {
-      c.rotate(wob);
-      c.scale(f.flip, 1);
-      _pic(c, im, len, h, .5, .8, p);
-    }
+    c.rotate(lean);
+    _boatPic(c, b.kind, f.view, f.flip, p: p, f: f, both: riders.length > 1, riders: riders.length, draw: (i, feet) {
+      final w = _who[riders[i].id]!;
+      w.seat = Offset(f.x + feet.dx - w.x, f.y + bob + feet.dy - 10 - w.y); // where they are seen, from where they are
+      c.save();
+      c.translate(feet.dx - w.x, feet.dy - 10 - w.y);
+      _drawPlayer(c, riders[i]);
+      c.restore();
+    });
     c.restore();
-    final x = f.x - math.cos(f.a) * len * .55, y = f.y - math.sin(f.a) * len * .55 + 4;
+    if (me.boat == b) return; // your own boat's bar is beside you
+    final x = f.view == 0 ? f.x - math.cos(f.a) * len * .55 : f.x, y = f.view == 0 ? f.y - math.sin(f.a) * len * .55 + 4 : f.y + len * .35;
     c.drawRRect(RRect.fromLTRBR(x - 21, y - 1, x + 21, y + 6, const Radius.circular(3)), Paint()..color = const Color(0xa6000000));
     c.drawRRect(RRect.fromLTRBR(x - 20, y, x - 20 + 40 * k, y + 5, const Radius.circular(2)), Paint()..color = Color(k > .5 ? 0xff66bb6a : k > .2 ? 0xffffb74d : 0xffef5350));
   }

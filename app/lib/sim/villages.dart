@@ -37,7 +37,7 @@ List<Village> genVillages(List<Island> islands, String code, List<Loot> loot, Li
   return out;
 }
 
-enum VendorState { sailIn, walkIn, trade, walkBack, sailHome, walkHome, home }
+enum VendorState { sailIn, walkIn, trade, walkBack, sailHome }
 
 /// The vendor who sails to your camp every third day.
 class Vendor {
@@ -56,7 +56,7 @@ class Vendor {
   (double, double)? goal; // where he is walking, and the corners of cabins he still has to pass on the way
   List<(double, double)> way = const [];
   VendorState st = VendorState.sailIn;
-  bool get walking => st == VendorState.walkIn || st == VendorState.walkBack || st == VendorState.walkHome;
+  bool get walking => st == VendorState.walkIn || st == VendorState.walkBack;
   bool get sailing => st == VendorState.sailIn || st == VendorState.sailHome;
   String get name => traders[type]!.name;
 }
@@ -313,26 +313,17 @@ extension Villages on World {
         v.facing = v.ba;
         final left = _vendSail(v, v.hx + math.cos(v.ha) * 70, v.hy + math.sin(v.ha) * 70, dt);
         if (left < 12) {
-          v.st = VendorState.walkHome;
-          v.x = v.hx - math.cos(v.ha) * 25;
-          v.y = v.hy - math.sin(v.ha) * 25;
+          // gone as soon as he touches his own island
+          for (final p in _up) {
+            if (hypot(p.x - v.bx, p.y - v.by) < _vendSight) events.add(VendorHomeEv(p.id, v));
+          }
+          return gone();
         } else if (left < v.best - 30) {
           v.best = left;
           v.stuck = 0;
         } else if ((v.stuck += dt) > 60) {
           return gone();
         }
-      case VendorState.walkHome:
-        if (_vendWalkTo(v, v.home.tx, v.home.ty, _vendWalk * 1.4, dt) < 8) {
-          v.st = VendorState.home;
-          v.t = 0;
-          for (final p in _up) {
-            if (hypot(p.x - v.x, p.y - v.y) < _vendSight) events.add(VendorHomeEv(p.id, v));
-          }
-        }
-      case VendorState.home:
-        v.facing = math.atan2(v.home.y - v.y, v.home.x - v.x);
-        if (v.t > 6) return gone();
     }
     v.stall
       ..tx = v.x
