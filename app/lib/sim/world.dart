@@ -354,7 +354,7 @@ class World {
       scrapFound = true;
     }
     _stepTwins(dt);
-    _stepVendor(dt);
+    stepVendor(dt);
     _stepStructs(dt);
     _stepCabins(dt);
     _stepDrops(dt);

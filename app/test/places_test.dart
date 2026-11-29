@@ -274,6 +274,48 @@ void main() {
     }
     expect(home, isTrue);
   });
+  test('merchants walk round the cabins, not through them', () {
+    var walks = 0, round = 0;
+    for (final code in ['ABCD', 'QRST', 'WXYZ', 'LMNP', 'CABN']) {
+      final (w, p) = start(code);
+      for (final l in w.loot.where((l) => l.trader > 0)) {
+        expect(w.cabinAt(l.tx, l.ty), isNull, reason: 'a stall in a cabin');
+      }
+      for (final c in w.cabins) {
+        // straight at every cabin from eight sides
+        for (var k = 0; k < 8; k++) {
+          final a = k * math.pi / 4 + .1, d = c.w + c.h, x = c.x + math.cos(a) * d, y = c.y + math.sin(a) * d, tx = c.x * 2 - x, ty = c.y * 2 - y;
+          if (w.isWater(x, y) || w.isWater(tx, ty) || w.cabinAt(x, y, 40) != null || w.cabinAt(tx, ty, 40) != null) continue;
+          final v = Vendor(1, 1, c.isl, w.fires.first, w.loot.first, x, y, 0, x, y)..st = VendorState.walkHome;
+          v.home
+            ..tx = tx
+            ..ty = ty;
+          w
+            ..vendor = v
+
+            ..clock = 1;
+          p
+            ..hp = p.maxHp
+            ..x = x
+            ..y = y;
+          var len = 0.0;
+          for (var i = 0; i < 6000 && v.st == VendorState.walkHome; i++) {
+            final ox = v.x, oy = v.y;
+            w.stepVendor(1 / 30);
+            len += hypot(v.x - ox, v.y - oy);
+            if (w.cabinAt(v.x, v.y, 15) != null) fail('in a cabin: $code ${c.id} from side $k');
+          }
+          expect(v.st, VendorState.home, reason: '$code ${c.id} side $k did not arrive');
+          expect(len, lessThan(d * 2 * 1.9));
+          walks++;
+          if (len > d * 2 + 20) round++;
+        }
+      }
+    }
+    // ignore: avoid_print
+    print('$walks walks, $round of them round a cabin');
+    expect(round, greaterThan(50));
+  });
   test('the same vendor never comes twice in a row', () {
     final (w, p) = start();
     var last = 0;

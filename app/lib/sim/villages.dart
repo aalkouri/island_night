@@ -53,6 +53,8 @@ class Vendor {
   final double sx, sy, sa; // the spot on the shore where he lands, and which way the sea is there
   double bx, by, ba, x, y, facing, t = 0, stuck = 0, best = 1e9, open = 0, hx = 0, hy = 0, ha = 0;
   int turn = 0; // which way he goes round a coast
+  (double, double)? goal; // where he is walking, and the corners of cabins he still has to pass on the way
+  List<(double, double)> way = const [];
   VendorState st = VendorState.sailIn;
   bool get walking => st == VendorState.walkIn || st == VendorState.walkBack || st == VendorState.walkHome;
   bool get sailing => st == VendorState.sailIn || st == VendorState.sailHome;
@@ -154,14 +156,83 @@ extension Villages on World {
   }
 
   double _vendWalkTo(Vendor v, double tx, double ty, double speed, double dt) {
-    final d = hypot(tx - v.x, ty - v.y);
-    if (d > 1) {
-      final m = math.min(d, speed * dt);
-      v.facing = math.atan2(ty - v.y, tx - v.x);
-      v.x += (tx - v.x) / d * m;
-      v.y += (ty - v.y) / d * m;
+    if (v.goal != (tx, ty)) {
+      v.goal = (tx, ty);
+      v.way = _wayRound(v.x, v.y, tx, ty);
+    }
+    var left = speed * dt;
+    while (left > 0) {
+      final (gx, gy) = v.way.isEmpty ? (tx, ty) : v.way.first;
+      final d = hypot(gx - v.x, gy - v.y);
+      if (d > 1) {
+        final m = math.min(d, left);
+        v.facing = math.atan2(gy - v.y, gx - v.x);
+        v.x += (gx - v.x) / d * m;
+        v.y += (gy - v.y) / d * m;
+      }
+      left -= math.max(d, 1);
+      if (v.way.isEmpty) break;
+      if (left >= 0 || d <= 1) v.way.removeAt(0);
     }
     return hypot(tx - v.x, ty - v.y);
+  }
+
+  /// The shortest way over land that goes round the cabins: the corners to pass, before the place itself.
+  List<(double, double)> _wayRound(double x, double y, double tx, double ty) {
+    const room = 36.0;
+    double off(Cabin c, (double, double) p) => math.max((p.$1 - c.x).abs() - c.w / 2, (p.$2 - c.y).abs() - c.h / 2);
+    final from = (x, y), to = (tx, ty), mx = (x + tx) / 2, my = (y + ty) / 2, reach = hypot(tx - x, ty - y) / 2 + 900;
+    final near = [for (final c in cabins) if (hypot(c.x - mx, c.y - my) < reach + c.w / 2 + c.h / 2) c];
+    // whether the straight line between two places stays clear of the cabins
+    bool clear((double, double) a, (double, double) b) {
+      for (final c in near) {
+        final m = math.min(room, math.min(off(c, a), off(c, b))) - 1; // a place close to a wall may be reached, but not through the cabin
+        if (m < -cabWall) continue; // one of them is inside
+        var t0 = 0.0, t1 = 1.0;
+        for (final (o, d, h) in [(a.$1 - c.x, b.$1 - a.$1, c.w / 2 + m), (a.$2 - c.y, b.$2 - a.$2, c.h / 2 + m)]) {
+          if (d.abs() < 1e-9) {
+            if (o.abs() >= h) t1 = -1;
+            continue;
+          }
+          final p = (-h - o) / d, q = (h - o) / d;
+          t0 = math.max(t0, math.min(p, q));
+          t1 = math.min(t1, math.max(p, q));
+        }
+        if (t0 < t1) return false;
+      }
+      return true;
+    }
+
+    if (clear(from, to)) return [];
+    final at = [from, to];
+    for (final c in near) {
+      for (final (sx, sy) in const [(-1, -1), (1, -1), (1, 1), (-1, 1)]) {
+        final p = (c.x + sx * (c.w / 2 + room), c.y + sy * (c.h / 2 + room));
+        if (!isWater(p.$1, p.$2) && !near.any((o) => o != c && off(o, p) < room / 2)) at.add(p);
+      }
+    }
+    // the shortest way from corner to corner
+    final far = List.filled(at.length, double.infinity)..[0] = 0, back = List.filled(at.length, -1), done = List.filled(at.length, false);
+    for (;;) {
+      var i = -1;
+      for (var k = 0; k < at.length; k++) {
+        if (!done[k] && far[k] < double.infinity && (i < 0 || far[k] < far[i])) i = k;
+      }
+      if (i < 0) return []; // no way round
+      if (i == 1) break;
+      done[i] = true;
+      for (var k = 1; k < at.length; k++) {
+        final d = far[i] + hypot(at[k].$1 - at[i].$1, at[k].$2 - at[i].$2);
+        if (done[k] || d >= far[k] || !clear(at[i], at[k])) continue;
+        far[k] = d;
+        back[k] = i;
+      }
+    }
+    final way = <(double, double)>[];
+    for (var i = back[1]; i > 0; i = back[i]) {
+      way.insert(0, at[i]);
+    }
+    return way;
   }
 
   void _tellIsland(int isl, String s) {
@@ -193,7 +264,7 @@ extension Villages on World {
     return false;
   }
 
-  void _stepVendor(double dt) {
+  void stepVendor(double dt) {
     final v = vendor;
     if (v == null) {
       if (night % vendEvery == 0 && _vendNight != night && phase == 0 && clock > 10 && (_spawnVendor() || clock > 70)) _vendNight = night;
