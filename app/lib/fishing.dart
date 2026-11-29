@@ -52,7 +52,11 @@ class FishingState extends State<FishingView> with SingleTickerProviderStateMixi
     final (_, speed, change, fill, drain) = _h;
     _last = now;
     if (_over) return;
-    if (g.me.down || g.world.tooFarToFish(g.me, widget.pool)) return _end(false);
+    if (g.me.down) return _end(false);
+    if (g.world.tooFarToFish(g.me, widget.pool)) {
+      _end(false);
+      return g.notice('You walked away from the pool.');
+    }
     setState(() {
       _t += dt;
       _v += (hold ? 2.4 : -2.0) * dt;
@@ -88,7 +92,7 @@ class FishingState extends State<FishingView> with SingleTickerProviderStateMixi
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
           decoration: BoxDecoration(color: const Color(0xf210243a), borderRadius: BorderRadius.circular(16), border: Border.all(color: gold, width: 2)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(kind.title, style: bold.copyWith(fontSize: 18)),
+            Text('${kind.emoji} ${kind.title}${k == 2 ? ' - tricky' : k == 3 ? ' - very hard!' : ''}', style: bold.copyWith(fontSize: 18)),
             const SizedBox(height: 10),
             Row(mainAxisSize: MainAxisSize.min, children: [
               Container(
@@ -114,7 +118,7 @@ class FishingState extends State<FishingView> with SingleTickerProviderStateMixi
                 decoration: BoxDecoration(color: const Color(0x66000000), borderRadius: BorderRadius.circular(8)),
                 child: FractionallySizedBox(
                   heightFactor: done.clamp(0, 1),
-                  child: Container(decoration: BoxDecoration(color: Color(done > .6 ? 0xff66bb6a : done > .25 ? 0xffffb74d : 0xffef5350), borderRadius: BorderRadius.circular(8))),
+                  child: Container(decoration: BoxDecoration(color: Color(on ? 0xffffd54f : 0xffff7043), borderRadius: BorderRadius.circular(8))),
                 ),
               ),
             ]),

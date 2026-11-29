@@ -1,4 +1,5 @@
 // The menus of the crafting bench, the chest, the cooking pot, the smelter and the traders.
+import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'game/island_game.dart';
 import 'sim/world.dart';
@@ -30,11 +31,23 @@ class StationMenu extends StatelessWidget {
             StructKind.pot => ('🍲 Cooking Pot', _pot(s)),
             _ => ('⚒️ Smelter', _smelter(s)),
           };
+    final bench = w.structs.where((q) => q.kind == StructKind.bench && w.near(me, q)).firstOrNull, apart = s ?? (l == null ? bench : null);
+    String stock(List<DropKind> k) => '${k.map((k) => '${k.emoji} ${w.pool(me, k)}').join('   ')}   (chests incl.)';
+    final have = l != null
+        ? [for (final k in DropKind.values) if ((me.bag[k] ?? 0) > 0) '${k.emoji} ${me.bag[k]}'].join('   ')
+        : panel.crafting
+        ? stock([DropKind.wood, DropKind.stone, if (w.scrapFound) DropKind.scrap])
+        : switch (s!.kind) {
+            StructKind.pot => stock(const [DropKind.food, DropKind.meat, DropKind.fish1, DropKind.fish2, DropKind.fish3]),
+            StructKind.smelter => '${stock(const [DropKind.stone])}   Room for ${smeltQueue - s.queue} more',
+            _ => '',
+          };
     return Sheet(title: title, onClose: _close, children: [
       ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.toast.isEmpty ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(h.toast, style: bold.copyWith(color: gold)))),
+      if (have.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(have, style: bold.copyWith(fontSize: 14))),
       ...rows,
-      if (s != null) _Dismantle(() {
-        g.say(w.dismantle(me, s));
+      if (apart != null) _Dismantle(() {
+        g.done(w.dismantle(me, apart), 'levelup');
         _close();
       }),
     ]);
@@ -51,7 +64,7 @@ class StationMenu extends StatelessWidget {
 
   List<Widget> _craft() {
     final fire = w.campAt(me.x, me.y), camp = fire != null, bench = fire != null && w.benchIn(fire);
-    bool shown(Recipe r) => !me.gear.contains(r.gear) && (r.id == 'bench' ? !bench : (r.scrap == 0 || w.scrapFound)); // a tool you have made leaves the list
+    bool shown(Recipe r) => !me.gear.contains(r.gear) && (r.id == 'bench' ? !bench : (!camp || bench) && (r.scrap == 0 || w.scrapFound) && (fire == null || !w.atMost(fire, r))); // a tool you have made leaves the list
     Widget row(Recipe r) => MenuRow(
           icon: CustomPaint(size: const Size(40, 40), painter: _Picture(g, r)),
           name: r.name,
@@ -86,7 +99,13 @@ class StationMenu extends StatelessWidget {
             extra: Wrap(spacing: 10, children: [
               for (final e in o.cost.entries) Text('${e.key.emoji} ${me.bag[e.key]}/${e.value}', style: bold.copyWith(fontSize: 13, color: me.bag[e.key]! < e.value ? const Color(0xffff8a80) : const Color(0xffb9f6ca))),
             ]),
-            button: w.hasOffer(me, o) ? Text('✓', style: bold.copyWith(fontSize: 22, color: const Color(0xffb9f6ca))) : Btn('Trade', () => g.say(w.trade(me, l, o)), on: w.canAfford(me, o)),
+            button: w.hasOffer(me, o) ? Text(o.id == 'ability' ? '✔ Unlocked\nthis game' : '✔ Owned', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, color: const Color(0xffb9f6ca)))
+                : Btn('Trade', () {
+                    if (!w.canAfford(me, o)) return g.say((ok: false, msg: "You can't afford that yet."));
+                    final r = w.trade(me, l, o);
+                    g.done(r, 'cook');
+                    if (r.ok && o.id == 'ability') _close();
+                  }, on: w.canAfford(me, o)),
           ),
       ];
 
@@ -106,7 +125,7 @@ class StationMenu extends StatelessWidget {
       ];
 
   List<Widget> _pot(Struct s) => [
-        for (final e in foods.entries) MenuRow(emoji: e.key.emoji, name: e.key.title, about: e.key.about, extra: _cost(e.value), button: Btn('Cook', () => g.say(w.cook(me, s, e.key)), on: w.canPay(me, e.value))),
+        for (final e in foods.entries) MenuRow(emoji: e.key.emoji, name: e.key.title, about: '${e.key == DropKind.juice || e.key == DropKind.tea ? 'Drink' : 'Meal'} · ${e.key.about}', extra: _cost(e.value), button: Btn('Cook', () => g.say(w.cook(me, s, e.key)), on: w.canPay(me, e.value))),
         Text('Dishes pop out in front of the pot. Walk over one to take it, then tap it in your slots.', style: bold.copyWith(fontSize: 12, color: const Color(0xb3ffffff))),
       ];
 
@@ -148,12 +167,24 @@ class _Dismantle extends StatefulWidget {
 
 class _DismantleState extends State<_Dismantle> {
   bool _sure = false;
+  Timer? _back;
+
+  void _ask() {
+    setState(() => _sure = true);
+    _back = Timer(const Duration(seconds: 3), () => setState(() => _sure = false));
+  }
+
+  @override
+  void dispose() {
+    _back?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Align(
-          child: Btn(_sure ? 'Tap again: take it apart' : 'Dismantle', _sure ? widget.onYes : () => setState(() => _sure = true), red: _sure, on: _sure, size: 13),
+          child: Btn(_sure ? 'Tap again: take it apart' : 'Dismantle', _sure ? widget.onYes : _ask, red: _sure, on: _sure, size: 13),
         ),
       );
 }

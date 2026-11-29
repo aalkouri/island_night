@@ -70,6 +70,8 @@ void main() {
     await shot('creatures', 1400, 330, 30);
     g.pressHit(false);
     g.me.hp = g.me.maxHp;
+    g.world.mobs.add(Mob(9100, MobKind.charger, 1330, 350, 1000)..trapT = 12);
+    g.notice('Fire is low - bring wood!', 9);
     await shot('creatures_night', 1400, 330, 150);
     await tester.tap(find.text('🗺️'));
     await tester.pump(const Duration(milliseconds: 100));
@@ -149,6 +151,13 @@ void main() {
     }
     await shot('game_over', 1400, 330, 30);
     expect(find.text('GAME OVER'), findsOneWidget);
+    expect(find.textContaining('Days survived'), findsNothing); // counted up one by one
+    for (var i = 0; i < 90; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await shot('game_over2', 1400, 330, 30);
+    expect(find.textContaining('Days survived'), findsOneWidget);
+    expect(find.textContaining('Your gems'), findsOneWidget);
   });
   testWidgets('draws the outer islands, boats, sharks, traders and the fishing game', (tester) async {
     tester.view.physicalSize = const Size(1200, 2400);
@@ -240,7 +249,25 @@ void main() {
     g.pressAct(true);
     await shot('mine_gun', rock.x - 34, rock.y + 6, 20, frames: 10);
     g.pressAct(false);
+    g.world.reload(g.me);
+    await shot('reload', rock.x - 34, rock.y + 6, 20, frames: 24);
     g.me.gun = null;
+    // what each class carries, from the front and from the side
+    g.setZoom(1.2);
+    final crowd = [for (final c in classes) w.addPlayer(c)];
+    await tester.runAsync(() async {
+      for (final p in crowd) {
+        await g.meet(p);
+      }
+    });
+    for (final (i, p) in crowd.indexed) {
+      p
+        ..x = 60 + (i % 4 - 1.5) * 75
+        ..y = 170 + (i ~/ 4) * 80
+        ..facing = i.isOdd ? 0 : 1.57;
+    }
+    await shot('carried', 60, 250, 20);
+    w.players.removeWhere(crowd.contains);
     // at sea: one of each boat, a shark, pools
     var x = 0.0, y = 0.0;
     for (var a = 0.0; w.nearestShore(x, y).$2 < 900 || !w.isWater(x, y); a += .1) {
@@ -263,6 +290,8 @@ void main() {
     await shot('shark_bite', 0, 0, 20, frames: 2, move: false);
     w.clock = 150;
     await shot('storm', 0, 0, 150, frames: 40, move: false);
+    w.sharks.add(Shark(811, x - 120, y - 60, 3, b)..cd = 60);
+    await shot('shark_leap', 0, 0, 20, frames: 24, move: false);
     w.sharks.clear();
     // rowing: one person moves the front oar, two move both
     final row = w.boats[0];
@@ -287,6 +316,19 @@ void main() {
     row.riders.clear();
     b.riders.clear();
     g.me.boat = null;
+    // a boat is shown before it is put down
+    w.boats.clear();
+    g.me.facing = 0;
+    g.tapSlot(g.me.slots.indexOf(DropKind.boat));
+    await shot('boat_ghost', homeR + 10, 0, 20);
+    expect(w.boats, isEmpty);
+    g.tapSlot(g.me.slots.indexOf(DropKind.boat));
+    expect(g.boatSlot, -1);
+    g.tapSlot(g.me.slots.indexOf(DropKind.boat));
+    g.me.facing = 0;
+    g.pressAct(true);
+    expect([w.boats.length, g.boatSlot, g.act], [1, -1, false]);
+    w.boats.clear();
     // fishing
     g.me.gear.add('rod');
     final pool = Pool(830, 0, homeR + 60, 0, 2, 2, 99);
@@ -452,7 +494,7 @@ void main() {
       again.update(1 / 60);
     }
     q = await Profile.load();
-    expect([q.saved, q.best], [null, 3]);
+    expect([q.saved, q.best], [null, 2]);
   });
   testWidgets('choosing a class, unlocking one, and what a run leaves behind', (tester) async {
     SharedPreferences.setMockInitialValues({});

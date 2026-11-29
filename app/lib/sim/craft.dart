@@ -129,6 +129,9 @@ extension Crafting on World {
 
   (double, double) placeSpot(Player p) => (p.x + math.cos(p.facing) * placeAhead, p.y + math.sin(p.facing) * placeAhead);
 
+  /// This camp already has as many of these stations as it can have.
+  bool atMost(Fire f, Recipe r) => r.build != null && r.build!.station && structs.where((s) => s.kind == r.build && _in(f, s.x, s.y)).length >= r.max;
+
   /// Why this cannot be built or crafted right now, or null.
   String? problem(Player p, Recipe r) {
     if (p.down) return 'You are down.';
@@ -185,7 +188,7 @@ extension Crafting on World {
     if (p.down || !near(p, s) || !s.kind.station) return _no('Stand next to it to dismantle it.');
     final r = recipes.firstWhere((r) => r.build == s.kind), out = {DropKind.wood: r.wood, DropKind.stone: r.stone + s.queue * smeltCost};
     for (final e in s.items.entries) {
-      final fit = math.min(e.value, bagMax - p.bag[e.key]!);
+      final fit = math.max(0, math.min(e.value, bagMax - p.bag[e.key]!));
       p.bag[e.key] = p.bag[e.key]! + fit;
       out[e.key] = (out[e.key] ?? 0) + math.min(e.value - fit, 25);
     }
@@ -196,7 +199,7 @@ extension Crafting on World {
       }
     }
     events.add(BuildEv(s.x, s.y));
-    return _yes('${r.name} dismantled.');
+    return _yes('${r.name} dismantled.${s.items.values.any((n) => n > 0) ? ' What was inside went into your bag; what did not fit ($bagMax max) is on the floor.' : ''}');
   }
 
   void _pop(DropKind k, Struct s, [double? angle, double? out]) {
@@ -284,10 +287,11 @@ extension Crafting on World {
       }
       if (s.kind != StructKind.spike) continue;
       for (final m in mobs) {
-        if (m.hp <= 0 || m.kind == MobKind.charger || m.kind.prey || hypot(m.x - s.x, m.y - s.y) > 36 || (m.spikeT -= dt) > 0) continue;
+        if (m.hp <= 0 || m.kind == MobKind.charger || m.kind.prey || m.air || hypot(m.x - s.x, m.y - s.y) > 36 || (m.spikeT -= dt) > 0) continue;
         m.spikeT = .5;
         m.hp -= 10;
         if (m.hp > 0) events.add(MobHitEv(m));
+        m.chase = true; // an animal fights back
         _hitWall(s, 3);
         if (s.dead) break;
       }

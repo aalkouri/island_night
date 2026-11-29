@@ -8,13 +8,15 @@ const _structArt = {
 const _tints = {'r': Color(0xffa3a9b3), 'm': Color(0xff86aacb), 'c': Color(0xffb08a62)};
 
 extension StructPictures on IslandGame {
-  void _structPic(Canvas c, StructKind k, String mat, int rot, bool open, [Color? tint]) {
+  void _structPic(Canvas c, StructKind k, String mat, int rot, bool open, [Color? tint, Color? shade, double alpha = 1]) {
     final p = Paint()..filterQuality = FilterQuality.medium;
     if (tint != null) {
       p
         ..color = tint.withValues(alpha: .65)
         ..colorFilter = ColorFilter.mode(tint, BlendMode.modulate);
     }
+    if (shade != null) p.colorFilter = ColorFilter.mode(shade, BlendMode.modulate);
+    if (alpha < 1) p.color = Color.fromRGBO(255, 255, 255, alpha);
     switch (k) {
       case StructKind.wall:
         final im = art.spr[mat == 'r' ? 'rock_wall' : mat == 'm' ? 'metal_wall' : 'wall']!;
@@ -23,7 +25,7 @@ extension StructPictures on IslandGame {
         _pic(c, im, 54, 54.0 * im.height / im.width, .5, .5, p);
       case StructKind.gate:
         final im = art.spr['gate']!;
-        if (tint == null && mat.isNotEmpty) p.colorFilter = ColorFilter.mode(_tints[mat]!, BlendMode.modulate);
+        if (tint == null && shade == null && mat.isNotEmpty) p.colorFilter = ColorFilter.mode(_tints[mat]!, BlendMode.modulate);
         c.rotate(rot * math.pi / 4);
         for (final s in const [-1.0, 1.0]) {
           c.save();
@@ -69,7 +71,9 @@ extension StructPictures on IslandGame {
     c.save();
     if (s.kind == StructKind.cwall) return c.restore();
     c.translate(s.x + (s.hurtT > 1.75 ? math.sin(t * 70) * 1.5 : 0), s.y);
-    _structPic(c, s.kind, s.mat, s.rot, s.open);
+    final v = _sv[s], u = v?.t ?? 1.0;
+    if (u < 1) c.scale(math.max(.1, 1 + 2.2 * math.pow(u - 1, 3) + 1.2 * math.pow(u - 1, 2)));
+    _structPic(c, s.kind, s.mat, s.rot, s.open, null, (v?.flash ?? 0) > 0 ? const Color(0xffffaaaa) : s.broken ? const Color(0xff6b5a4a) : null, s.broken ? .7 : 1); // a smashed door hangs dark
     c.restore();
     if (s.kind == StructKind.pot || s.queue > 0) {
       final f = 1 + math.sin(t * 13 + s.x) * .1, smelter = s.kind == StructKind.smelter;
@@ -78,6 +82,10 @@ extension StructPictures on IslandGame {
       c.scale(.16 * f, .16 / f);
       _pic(c, art.flame, 64, 96, .5, .9, Paint()..blendMode = BlendMode.plus);
       c.restore();
+    }
+    if (s.queue > 1) {
+      final p = _label('×${s.queue}', 13, const Color(0xffffe082));
+      p.paint(c, Offset(s.x - p.width / 2, s.y - 54 - p.height));
     }
     if (s.queue > 0) _bar(c, s.x, s.y - 52, 40, s.progress / smeltSec, const Color(0xffffb74d));
     if (s.hurtT > 0 && s.hp > 0 && s.hp < s.maxHp) _bar(c, s.x, s.y - 34, 34, s.hp / s.maxHp, const Color(0xffffb74d));

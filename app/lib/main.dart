@@ -7,6 +7,7 @@ import 'game/art.dart';
 import 'game/island_game.dart';
 import 'game/map_view.dart';
 import 'game/sound.dart';
+import 'game_over.dart';
 import 'lobby.dart';
 import 'menus.dart';
 import 'profile.dart';
@@ -38,6 +39,7 @@ class _IslandNightAppState extends State<IslandNightApp> {
     super.initState();
     _sound.load();
     Profile.load().then((p) {
+      _sound.setMuted(p.muted);
       setState(() => _profile = p);
       p.sync();
     });
@@ -55,7 +57,7 @@ class _IslandNightAppState extends State<IslandNightApp> {
   }
 
   void _leave(IslandGame g) {
-    final d = g.world.night, n = g.me.gems.values.fold(0, (a, b) => a + b);
+    final d = g.world.night - 1, n = g.me.gems.values.fold(0, (a, b) => a + b);
     setState(() {
       _lastRun = g.world.over ? 'Last run: $d day${d == 1 ? '' : 's'} survived  ·  +$n 💎' : '';
       _game = null;
@@ -220,63 +222,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         ),
       );
 
-  Widget _gameOver(Hud h) {
-    final kills = h.over!.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    return Container(
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -.4), radius: 1.2, colors: [Color(0xf21b2f4a), Color(0xfa060d18)])),
-      child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(18),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('GAME OVER', style: bold.copyWith(fontSize: 42, letterSpacing: 2, color: const Color(0xffff6b5e))),
-            const SizedBox(height: 6),
-            Text('You survived ${h.nights} day${h.nights == 1 ? '' : 's'}${h.best > 0 ? ' · best ${math.max(h.best, h.nights)}' : ''}', style: bold.copyWith(fontSize: 17)),
-            const SizedBox(height: 16),
-            Container(
-              width: 340,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(color: const Color(0xff10243a), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xffffd000), width: 2)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('Creatures defeated', style: bold.copyWith(fontSize: 16)),
-                const SizedBox(height: 8),
-                if (kills.isEmpty) Text('Nothing this time.', style: bold.copyWith(color: const Color(0xb3ffffff))),
-                for (final k in kills)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                      Text('${k.key.emoji} ${k.key.title}', style: bold.copyWith(fontSize: 16)),
-                      Text('× ${k.value}', style: bold.copyWith(fontSize: 16)),
-                    ]),
-                  ),
-              ]),
-            ),
-            const SizedBox(height: 14),
-            Text(
-                h.gems.isEmpty
-                    ? 'Level ${h.level}'
-                    : '💎 ${h.gems.values.reduce((a, b) => a + b)} earned (${[
-                        for (final e in h.gems.entries) '${e.value} ${const {'days': 'for days survived', 'kills': 'for kills', 'finds': 'found', 'chest': 'from chests', 'jackpot': 'from Jackpot'}[e.key]}'
-                      ].join(', ')})\nLevel ${h.level}',
-                textAlign: TextAlign.center,
-                style: bold.copyWith(fontSize: 16)),
-            const SizedBox(height: 18),
-            GestureDetector(
-              onTap: widget.onLeave,
-              child: Container(
-                width: 280,
-                padding: const EdgeInsets.symmetric(vertical: 15),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xff3fd196), Color(0xff17835a)])),
-                child: Text('Continue', style: bold.copyWith(fontSize: 20)),
-              ),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context), size = MediaQuery.sizeOf(context), tall = size.height > size.width;
@@ -304,12 +249,18 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       Positioned(
         left: pad.left + 12,
         right: pad.right + 12,
-        top: size.height * .22,
+        top: size.height * .24,
         child: IgnorePointer(
-          child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => Text(h.toast, textAlign: TextAlign.center, style: bold.copyWith(fontSize: 18))),
+          child: ValueListenableBuilder(
+            valueListenable: g.hud,
+            builder: (_, h, _) => Column(children: [
+              if (h.banner.isNotEmpty) Text(h.banner, textAlign: TextAlign.center, style: bold.copyWith(fontSize: h.banner.length > 60 ? 16 : 22)),
+              Text(h.toast, textAlign: TextAlign.center, style: bold.copyWith(fontSize: 18)),
+            ]),
+          ),
         ),
       ),
-      ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.placing == null ? const SizedBox.shrink() : _placing(h, pad)),
+      ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.placing == null && h.boatSlot < 0 ? const SizedBox.shrink() : _placing(h, pad)),
       Positioned(
         right: pad.right + (tall ? 12 : 144),
         bottom: pad.bottom + (tall ? 292 : 28),
@@ -344,7 +295,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         bottom: pad.bottom + 216,
         child: ValueListenableBuilder(
             valueListenable: g.hud,
-            builder: (_, h, _) => h.gun.isEmpty || h.placing != null ? const SizedBox.shrink() : _round(h.reloading ? 'reload' : h.gun, () => g.world.nextWeapon(g.me), on: !h.reloading, wide: 78, hold: () => g.world.reload(g.me))),
+            builder: (_, h, _) => h.gun.isEmpty || h.placing != null || h.boatSlot >= 0
+                ? const SizedBox.shrink()
+                : _round(h.reloading ? '⟳' : h.gun, () {
+                    g.world.nextWeapon(g.me);
+                    g.sound?.play('pickup');
+                  }, on: !h.reloading, wide: 78, hold: () => g.world.reload(g.me), red: h.noAmmo, fill: h.loaded)),
       ),
       Positioned(
         right: pad.right + 116,
@@ -369,7 +325,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           _small('−', () => g.setZoom(g.userZoom / 1.15)),
           const SizedBox(height: 8),
           if (g.sound case final s?) ...[
-            _small(s.muted ? '🔇' : '🔊', () => setState(() => s.setMuted(!s.muted))),
+            _small(s.muted ? '🔇' : '🔊', () => setState(() {
+                  s.setMuted(!s.muted);
+                  g.profile?.keepMuted(s.muted);
+                })),
             const SizedBox(height: 8),
           ],
           _small('FPS', () => setState(() => _debug = !_debug)),
@@ -386,7 +345,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       if (_menu) _pause(),
       ValueListenableBuilder(valueListenable: g.fishing, builder: (_, q, _) => q == null ? const SizedBox.shrink() : FishingView(key: ObjectKey(q), g: g, pool: q)),
       if (_map) MapView(world: g.world, me: g.me, explored: g.explored, onClose: () => _openMap(false)),
-      ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.over == null ? const SizedBox.shrink() : _gameOver(h)),
+      ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.over == null ? const SizedBox.shrink() : GameOver(g: g, onLeave: widget.onLeave)),
     ]);
   }
 
@@ -394,7 +353,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Widget _slots(Hud h, bool tall) {
     final n = math.max(h.slotCap, h.slots.length);
     Widget line(int from) {
-      final l = [for (var i = from; i < math.min(n, from + 4); i++) _slot(i < h.slots.length ? h.slots[i] : null, i)];
+      final l = [for (var i = from; i < math.min(n, from + 4); i++) _slot(i < h.slots.length ? h.slots[i] : null, i, i == h.boatSlot)];
       return tall ? Column(mainAxisSize: MainAxisSize.min, children: l) : Row(mainAxisSize: MainAxisSize.min, children: l);
     }
 
@@ -402,27 +361,27 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     return tall ? Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: lines) : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: lines);
   }
 
-  Widget _slot(DropKind? k, int i) => GestureDetector(
-        onTap: k == null ? null : () => g.say(g.world.useSlot(g.me, i)),
+  Widget _slot(DropKind? k, int i, bool on) => GestureDetector(
+        onTap: k == null ? null : () => g.tapSlot(i),
         child: Container(
           width: 50,
           height: 50,
           margin: const EdgeInsets.only(left: 6, top: 6),
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: Color(k == null ? 0x59000000 : 0x99000000), borderRadius: BorderRadius.circular(12), border: Border.all(color: Color(k == null ? 0x59ffffff : 0x99ffffff), width: 2)),
+          decoration: BoxDecoration(color: Color(k == null ? 0x59000000 : 0x99000000), borderRadius: BorderRadius.circular(12), border: Border.all(color: on ? gold : Color(k == null ? 0x59ffffff : 0x99ffffff), width: on ? 3 : 2)),
           child: k == null ? null : Text(k.emoji, style: bold.copyWith(fontSize: 24)),
         ),
       );
 
-  Widget _round(String s, VoidCallback f, {bool on = true, double wide = 56, VoidCallback? hold}) => GestureDetector(
+  Widget _round(String s, VoidCallback f, {bool on = true, double wide = 56, VoidCallback? hold, bool red = false, double fill = 0}) => GestureDetector(
         onTap: f,
         onLongPress: hold,
         child: Container(
           width: wide,
           height: 56,
           alignment: Alignment.center,
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), color: Color(on ? 0xb3512da8 : 0xb3333a44), border: Border.all(color: const Color(0x99ffffff), width: 3)),
-          child: Text(s, style: bold.copyWith(fontSize: s.length > 4 ? 13 : 24)),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), color: Color(on ? 0xb3512da8 : 0xb3333a44), gradient: fill <= 0 ? null : SweepGradient(startAngle: 0, endAngle: math.pi * 2, transform: const GradientRotation(-math.pi / 2), colors: const [Color(0xd9ffd000), Color(0xd9ffd000), Color(0xd90b1a2a), Color(0xd90b1a2a)], stops: [0, fill, fill, 1]), border: Border.all(color: const Color(0x99ffffff), width: 3)),
+          child: Text(s, style: bold.copyWith(fontSize: s.length > 4 ? 13 : 24, color: red ? const Color(0xffff6b6b) : null)),
         ),
       );
 
@@ -431,11 +390,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         right: pad.right + 66,
         bottom: pad.bottom + 292,
         child: Column(children: [
-          Text(h.problem ?? '${h.placing!.name}: press PLACE', textAlign: TextAlign.center, style: bold.copyWith(color: h.problem == null ? const Color(0xffb9f6ca) : const Color(0xffff8a80))),
+          Text(h.problem ?? 'Looks good: press PLACE to put it down', textAlign: TextAlign.center, style: bold.copyWith(color: h.problem == null ? const Color(0xffb9f6ca) : const Color(0xffff8a80))),
           const SizedBox(height: 6),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (h.placing!.turns) ...[SizedBox(width: 120, child: Btn('Rotate', () => g.rot = (g.rot + 1) % 8)), const SizedBox(width: 10)],
-            SizedBox(width: 120, child: Btn('Done', () => g.placing = null, red: true)),
+            if (h.placing?.turns ?? false) ...[SizedBox(width: 120, child: Btn('Rotate', g.rotate)), const SizedBox(width: 10)],
+            SizedBox(width: 120, child: Btn('Done', g.stopPlacing, red: true)),
           ]),
         ]),
       );
@@ -461,7 +420,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
               for (final k in DropKind.values)
                 if (k.index < 3 || (h.bag[k] ?? 0) > 0 && k != DropKind.ammoP && k != DropKind.ammoR) '${k.emoji} ${h.bag[k] ?? 0}'
             ].join('   ')),
-            _chip('⭐ ${h.level}${h.gems.isEmpty ? '' : '   💎 ${h.gems.values.reduce((a, b) => a + b)}'}${h.tea > 0 ? '   🍵 ${h.tea}s' : ''}'),
+            _chip('${h.cls} Lv ${h.level} · ${h.xp}${h.gems.isEmpty ? '' : '   💎 ${h.gems.values.reduce((a, b) => a + b)}'}'),
+            if (h.buffs.isNotEmpty) _chip(h.buffs),
           ]),
           if (_debug) Padding(padding: const EdgeInsets.only(top: 6), child: _chip('${h.fps} FPS · slowest frame ${h.slowest} ms')),
         ]),

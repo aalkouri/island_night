@@ -11,6 +11,7 @@ import 'art.dart';
 import 'map_view.dart';
 import 'sound.dart';
 part 'cabin_view.dart';
+part 'feel.dart';
 part 'land_view.dart';
 part 'mobs_view.dart';
 part 'sea_view.dart';
@@ -37,6 +38,10 @@ class Hud {
   Recipe? placing;
   String? problem; // why it cannot go here
   Map<String, int> gems = const {};
+  String cls = '', xp = '', buffs = '', banner = '';
+  bool noAmmo = false;
+  double loaded = 0; // how far the gun is reloaded
+  int boatSlot = -1; // the boat about to be put in the water
 }
 
 /// What is open on top of the game: a station's menu, or the crafting menu (station null).
@@ -70,9 +75,10 @@ class _Faller {
 }
 
 class _DropView {
-  _DropView(this.ph);
+  _DropView(this.ph, this.from);
   double t = 0;
   final double ph;
+  final (double, double)? from; // the pot or smelter it jumps out of
 }
 
 class _Flyer {
@@ -89,6 +95,7 @@ class _Text {
 }
 
 class _Who {
+  bool struck = false;
   double px = 0, py = 0, x = 0, y = 0, speed = 0, walk = 0, dust = 0, fall = 0, swingT = -1, swingA = 0, reload = 0, work = 0; // work: how long the axe or pickaxe stays in the hand, in place of a gun
   String view = 'front', tool = '';
   double flip = 1;
@@ -128,6 +135,8 @@ class IslandGame extends Game {
     if (p == null) return;
     me.name = p.shownName;
     me.best = p.best;
+    me.inf = p.inf;
+    userZoom = p.zoom;
   }
 
   static String _newCode() {
@@ -158,17 +167,59 @@ class IslandGame extends Game {
   int rot = 0;
   int _banked = 0;
 
+  int boatSlot = -1;
+  final Map<String, int> _lastRot = {}; // of each kind of wall or gate
+
   void craft(Recipe r) {
     if (r.build == null) {
-      say(world.craft(me, r));
+      done(world.craft(me, r), 'levelup');
       return;
     }
+    boatSlot = -1;
+    rot = _lastRot[r.id] ?? 0;
     panel.value = null;
     placing = r;
     _say(r.turns ? 'Face a free spot, rotate it if you like, then press PLACE' : 'Face a free spot, then press PLACE', 4);
   }
 
+  void rotate() {
+    rot = (rot + 1) % 8;
+    if (placing case final r?) _lastRot[r.id] = rot;
+    sound?.play('pickup');
+  }
+
+  void stopPlacing() {
+    placing = null;
+    boatSlot = -1;
+  }
+
+  /// Something in a slot was tapped. A boat is shown on the water first.
+  void tapSlot(int i) {
+    if (me.down || i >= me.slots.length) return;
+    if (_boatLen.containsKey(me.slots[i])) {
+      placing = null;
+      boatSlot = boatSlot == i ? -1 : i;
+      return;
+    }
+    final k = me.slots[i], r = world.useSlot(me, i);
+    if (r.ok) boatSlot = -1;
+    done(r, k == DropKind.campfire ? 'levelup' : k == DropKind.trap ? '' : 'cook');
+  }
+
+  bool get _placingBoat => boatSlot >= 0 && boatSlot < me.slots.length && _boatLen.containsKey(me.slots[boatSlot]);
+
+  /// Says what happened, with a sound if it worked.
+  void done(Result r, String name) {
+    if (r.ok && name.isNotEmpty) sound?.play(name);
+    say(r);
+  }
+
   void place() {
+    if (_placingBoat) {
+      final b = world.useSlot(me, boatSlot);
+      if (b.ok) boatSlot = -1;
+      return done(b, 'levelup');
+    }
     final r = placing;
     if (r == null) return;
     final res = world.craft(me, r, rot);
@@ -183,13 +234,17 @@ class IslandGame extends Game {
   void reeled(bool caught) {
     fishing.value = null;
     final r = world.fishDone(me, caught);
-    if (r.ok) sound?.play('coin');
-    say(r);
+    if (r.ok) {
+      final k = me.lastFish;
+      if (k != null) _float(me.x, me.y - 24, '${k.emoji} ${k.title}!', const Color(0xffffe082));
+    }
+    done(r, 'levelup');
   }
 
   void useAbility() {
     if (me.down) return;
-    say(world.useAbility(me));
+    final r = world.useAbility(me);
+    r.ok ? _float(me.x, me.y - 26, '${me.cls.ability.name}!', const Color(0xffd1b3ff)) : say(r);
   }
 
   /// Puts diamonds and experience earned so far into the profile, so that nothing is lost if the app is closed.
@@ -197,7 +252,7 @@ class IslandGame extends Game {
     final p = profile;
     if (p == null) return;
     final n = me.gems.values.fold(0, (a, b) => a + b);
-    p.add(me.cls.id, n - _banked, me.xp, world.night);
+    p.add(me.cls.id, n - _banked, me.xp, world.night - 1);
     _banked = n;
   }
 
@@ -209,7 +264,7 @@ class IslandGame extends Game {
   }
 
   void pressAct(bool on) {
-    if (on && placing != null) {
+    if (on && (placing != null || _placingBoat)) {
       place();
       return;
     }
@@ -218,7 +273,7 @@ class IslandGame extends Game {
   }
 
   void pressHit(bool on) {
-    if (on && placing != null) {
+    if (on && (placing != null || _placingBoat)) {
       place();
       return;
     }
@@ -229,7 +284,10 @@ class IslandGame extends Game {
 
   double? aim; // where ATTACK is being dragged
   double userZoom = .85;
-  void setZoom(double v) => userZoom = _clamp(v, .53, 1.8);
+  void setZoom(double v) {
+    userZoom = _clamp(v, .53, 1.8);
+    profile?.keepZoom(userZoom);
+  }
 
   void _readInput() {
     final i = me.input;
@@ -256,7 +314,17 @@ class IslandGame extends Game {
 
   // ---- state of the picture ----
   double t = 0, camX = 0, camY = 0, zoom = 1, _acc = 0, _shake = 0, _hudT = 0, _fireTick = 0, _smokeTick = 0, _toastT = 0, _flash = 0, _boltT = 3;
-  String _toast = '';
+  String _toast = '', _notice = '';
+  double _noticeT = 0, _fullT = 0, _gotT = 0, _night = -1;
+  final Map<DropKind, int> _got = {}; // picked up in the last moment
+  final Map<Fire, double> _fuels = {};
+  final List<_Slash> _slashes = [];
+  final Map<Struct, _StructView> _sv = {};
+  bool _structsSeen = false;
+  final Map<Res, Color?> _tinted = {};
+  final Map<Loot, double> _openedAt = {};
+  final List<(double, double, double, bool)> _ripples = [];
+  final Paint _vig = Paint()..shader = ui.Gradient.radial(Offset.zero, 1, const [Color(0x00000000), Color(0x59000000)], const [.55, 1]);
   final Map<Mob, _MobView> _mv = {};
   double _hurt = 0, _downT = 0, _seeT = 0, _popT = 0, _saveT = 30, _stepT = 0;
   int _phase = -1;
@@ -283,15 +351,19 @@ class IslandGame extends Game {
   late final ui.FragmentShader _water, _light;
   final List<double> _fly = [];
 
+  /// Gets ready to draw a player.
+  Future<void> meet(Player p) async {
+    await art.loadClass(p.cls.id);
+    _who[p.id] = _Who()..x = p.x..y = p.y..px = p.x..py = p.y;
+  }
+
   @override
   Future<void> onLoad() async {
     await art.load();
-    await art.loadClass(me.cls.id);
+    await meet(me);
     _water = art.water.fragmentShader();
     _light = art.light.fragmentShader();
     _loadGround();
-    final w = _Who()..x = me.x..y = me.y..px = me.x..py = me.y;
-    _who[me.id] = w;
     camX = me.x;
     camY = me.y;
     for (var i = 0; i < 60 * 3; i++) {
@@ -322,13 +394,15 @@ class IslandGame extends Game {
           _burst(_over, x, y - 10, 6, 0xffe9a0, 130, .09);
         case VendorHomeEv(:final player, :final vendor):
           if (player == me.id) {
-            explored.visit(vendor.home.tx, vendor.home.ty);
-            _say('🧳 So this is where the ${vendor.name} lives!', 5);
+            explored.visit(vendor.home.tx, vendor.home.ty, 2);
+            sound?.play('levelup');
+            notice('🧳 You followed the ${vendor.name} home - he is now marked on your map!', 5);
           }
         case SwingEv(:final player, :final angle, :final tool):
           final w = _who[player];
           if (w != null) {
             w.swingT = 0;
+            w.struck = tool.isEmpty || tool == 'rod' || Gun.values.any((g) => g.name == tool); // (no streak)
             w.swingA = angle;
             w.tool = tool;
             w.work = Gun.values.any((g) => g.name == tool) ? 0 : .75;
@@ -349,6 +423,9 @@ class IslandGame extends Game {
           if (res.kind.woody) {
             _burst(_under, res.x, res.y - 30, 6, res.kind == ResKind.pine ? 0xf4f8ff : 0x6fcf6a, 90, .11);
             _burst(_under, res.x, res.y - 6, 5, 0xb98349, 80, .09);
+            for (var i = 0; i < 4; i++) {
+              _emit(_under, res.x + _rnd(-14, 14), res.y - _rnd(40, 70), _rnd(-30, 30), _rnd(20, 60), _rnd(.8, 1.3), .09, .05, 0x4caf50, .9, 40); // leaves
+            }
           } else {
             _burst(_under, res.x, res.y - 8, 8, res.kind == ResKind.gold ? 0xf2c443 : 0xc5cbd3, 130, .1);
             _burst(_over, res.x, res.y - 10, 4, 0xfff59d, 90, .08);
@@ -363,6 +440,10 @@ class IslandGame extends Game {
           if (res.kind.rocky) {
             _shake = math.max(_shake, .08);
             _burst(_under, res.x, res.y - 8, 14, 0xaab0b8, 170, .16);
+            _burst(_under, res.x, res.y - 10, 8, 0x8d939b, 120, .2);
+            for (var i = 0; i < 7; i++) {
+              _emit(_under, res.x, res.y - 10, _rnd(-110, 110), _rnd(-150, -40), _rnd(.5, .8), .14, .09, 0x9aa1aa, 1, 420); // chips
+            }
             sound?.play('rockbreak', res.x - me.x, res.y - me.y);
           } else if (res.kind.woody) {
             sound?.play('chop', res.x - me.x, res.y - me.y);
@@ -370,8 +451,13 @@ class IslandGame extends Game {
         case PickupEv(:final drop, :final player):
           _flyers.add(_Flyer(drop, player));
           if (player == me.id) {
-            _float(me.x, me.y - 40, drop.kind == DropKind.diamond ? '+1 💎' : drop.kind.item ? drop.kind.title : '+1', const Color(0xffffffff));
-            sound?.play(drop.kind == DropKind.diamond ? 'coin' : 'pickup');
+            if (drop.kind.item) {
+              _float(me.x, me.y - 40, drop.kind.title, const Color(0xffffffff));
+            } else if (drop.kind != DropKind.diamond) {
+              _got[drop.kind] = (_got[drop.kind] ?? 0) + 1;
+              _gotT = .12;
+            }
+            sound?.play('pickup');
           }
         case MobHitEv(:final mob):
           _mv[mob]?.flash = .12;
@@ -399,19 +485,21 @@ class IslandGame extends Game {
             panel.value = null;
             placing = null;
             fishing.value = null;
+            boatSlot = -1;
             releaseAll();
           }
+          if (_who[player] case final w?) _burst(_under, w.x, w.y + 6, 8, 0xd9c79a, 70, .12);
         case GrowlEv(:final x, :final y):
           sound?.play('growl', x - me.x, y - me.y);
         case ChargerEv(:final mob):
           if (mob.isl != me.isl) break;
           sound?.play('roar');
           _shake = math.max(_shake, .4);
-          _say('⚠ A CHARGER is hunting! It cannot be killed - stay inside the fire ring until dawn!', 7);
+          notice('⚠ A CHARGER is hunting! It cannot be killed - stay inside the fire ring until dawn!', 7);
         case RaidEv(:final isl):
           if (isl != me.isl) break;
           sound?.play('horn');
-          _say('Villagers are raiding the camp!', 5);
+          notice('Villagers are raiding the camp!', 5);
         case SlamEv():
           sound?.play('slam');
           _shake = math.max(_shake, .6);
@@ -428,16 +516,18 @@ class IslandGame extends Game {
         case OpenEv(:final player, :final station):
           if (player == me.id) {
             releaseAll();
+            sound?.play('chest');
             panel.value = Panel(station);
           }
         case LevelEv(:final player, :final level):
           if (player == me.id) {
             sound?.play('levelup');
-            _say('Level $level! You can run for longer.', 4);
+            sound?.play('coin');
+            _float(me.x, me.y - 56, '⭐ Level $level!', const Color(0xffffd54f));
           }
         case TrappedEv():
           sound?.play('slam');
-          _say('The Charger is stuck in a trap!', 4);
+          notice('The big monster is trapped for 20 seconds!', 4);
         case FeedEv(:final fire, :final leveled):
           sound?.play(leveled ? 'levelup' : 'feed', fire.x - me.x, fire.y - me.y);
         case ToastEv(:final text, :final player):
@@ -455,6 +545,8 @@ class IslandGame extends Game {
         case LootEv(:final loot):
           sound?.play('chest', loot.cx - me.x, loot.cy - me.y);
           sound?.play('coin', loot.cx - me.x, loot.cy - me.y);
+          sound?.play('levelup', loot.cx - me.x, loot.cy - me.y);
+          _openedAt[loot] = t;
           _burst(_over, loot.cx, loot.cy - 16, 18, 0xffd54f, 150, .14);
         case FishEv(:final player, :final pool):
           if (player == me.id) {
@@ -463,14 +555,36 @@ class IslandGame extends Game {
           }
         case TradeEv(:final player, :final loot):
           if (player == me.id) {
+            if (loot.trader == 5 && me.ability) {
+              _float(me.x, me.y - 20, 'He has nothing more to offer you.', const Color(0xffd1b3ff));
+              break;
+            }
             releaseAll();
+            sound?.play('chest');
             panel.value = Panel(null, loot);
           }
         case BoomEv(:final x, :final y, :final r):
           sound?.play('boom', x - me.x, y - me.y);
           if (hypot(x - me.x, y - me.y) < 900) _shake = math.max(_shake, .4);
           _blasts.add(_Blast(x, y, r, const Color(0xffff8a30)));
-          _burst(_over, x, y, 30, 0xff9a3a, r * 2, .3);
+          for (var i = math.min(40, 8 + (r / 12).round()); i > 0; i--) {
+            final a = _rnd(0, tau), d = math.sqrt(_r.nextDouble()) * r;
+            _burst(_over, x + math.cos(a) * d, y + math.sin(a) * d, 3, 0xffa24a, 110, .16);
+          }
+        case DiaEv(:final player, :final n):
+          if (player == me.id) {
+            _float(me.x, me.y - 24, '+$n 💎', const Color(0xff7fe9ff));
+            sound?.play('coin');
+          }
+        case XpEv(:final player, :final n):
+          if (player == me.id) _float(me.x + 18, me.y - 40, '+$n xp', const Color(0xffb39ddb));
+        case FloatEv(:final player, :final text, :final color, sound: final name):
+          if (player == me.id) {
+            _float(me.x, me.y - 24, text, Color(color));
+            if (name.isNotEmpty) sound?.play(name);
+          }
+        case GoneEv(:final x, :final y):
+          _burst(_under, x, y, 10, 0xffe082, 90, .2);
         case AbilityEv(:final player):
           final w = _who[player];
           if (w != null) {
@@ -481,6 +595,12 @@ class IslandGame extends Game {
       }
     }
     world.events.clear();
+  }
+
+  /// A headline.
+  void notice(String s, [double sec = 3]) {
+    _notice = s;
+    _noticeT = sec;
   }
 
   void _say(String s, double sec) {
@@ -536,6 +656,10 @@ class IslandGame extends Game {
         _rustle(w.x, w.y, w.speed);
       }
       if (w.swingT >= 0 && (w.swingT += dt) > .42) w.swingT = -1;
+      if (w.swingT >= .2 && !w.struck) {
+        w.struck = true;
+        _slash(w);
+      }
       w.work = math.max(0, w.work - dt);
       if (moving && w.speed > 30 && (w.dust -= dt) <= 0) {
         w.dust = .14;
@@ -563,6 +687,20 @@ class IslandGame extends Game {
     _shake = math.max(0, _shake - dt);
     _stepEffects(dt);
     _stepCabinViews(dt);
+    _stepStructViews(dt);
+    _slashes.removeWhere((s) => (s.t += dt) > (s.spear ? .2 : .16));
+    if ((_noticeT -= dt) < 0) _notice = '';
+    if (_got.isNotEmpty && (_gotT -= dt) <= 0) {
+      for (final (i, e) in _got.entries.indexed) {
+        final (n, c) = switch (e.key) { DropKind.wood => ('wood', 0xffffcc80), DropKind.stone => ('stone', 0xffcfd8dc), DropKind.food => ('food', 0xffff8a80), _ => (e.key.emoji, 0xffffffff) };
+        _float(me.x, me.y - 40 - i * 16, '+${e.value} $n', Color(c));
+      }
+      _got.clear();
+    }
+    if ((_fullT -= dt) <= 0 && !me.down && me.slots.length >= slotCap(me) && world.drops.any((d) => d.kind.item && hypot(d.x - me.x, d.y - me.y) < 34)) {
+      _fullT = 2.5;
+      _float(me.x, me.y - 24, 'Slots full', const Color(0xffff8a80));
+    }
     if ((_toastT -= dt) < 0) _toast = '';
     _hurt = math.max(0, _hurt - dt);
     if (world.over) {
@@ -587,7 +725,7 @@ class IslandGame extends Game {
       hud.value = Hud()
         ..fps = old.fps
         ..slowest = old.slowest
-        ..act = placing != null ? 'PLACE' : world.actLabel(me)
+        ..act = placing != null || _placingBoat ? 'PLACE' : world.actLabel(me)
         ..toast = _toast
         ..fuel = fire.fuel.ceil()
         ..fuelMax = fuelMax(fire.lvl).round()
@@ -599,13 +737,23 @@ class IslandGame extends Game {
         ..tired = me.tired
         ..hp = me.hp
         ..maxHp = me.maxHp
-        ..nights = world.night
+        ..nights = world.night - 1
         ..over = world.over && _downT > 2.2 ? Map.of(world.kills) : null
         ..bag = Map.of(me.bag)
         ..slots = [...me.slots]
         ..slotCap = slotCap(me)
         ..level = levelOf(me.xp)
         ..tea = me.tea.ceil()
+        ..cls = me.cls.emoji
+        ..xp = levelOf(me.xp) >= 99 ? '(max)' : '${me.xp - xpAt(levelOf(me.xp))}/${xpAt(levelOf(me.xp) + 1) - xpAt(levelOf(me.xp))} xp'
+        ..buffs = [
+          for (final (e, s) in [('🍵', me.tea), ('💚', me.buffs.regen), ('💖', me.buffs.regen2), ('✨', me.buffs.safe), ('⚡', me.buffs.haste), ('🛡️', me.buffs.shield), ('🌀', me.buffs.flurry), ('⚔️', math.max(me.buffs.rage, me.buffs.power)), ('🎯', me.buffs.crit3)])
+            if (s > 0) '$e${s.ceil()}s'
+        ].join('  ')
+        ..banner = _notice.isNotEmpty ? _notice : world.phase == 2 && fire.fuel <= 0 ? '⚠ The fire is out!' : ''
+        ..noAmmo = gun != null && me.mag[gun]! + me.bag[gun.ammo]! <= 0
+        ..loaded = gun != null && me.reload > 0 ? _clamp(1 - me.reload / gun.reloadSec, 0, 1) : 0
+        ..boatSlot = _placingBoat ? boatSlot : -1
         ..ability = me.cls.ability.emoji
         ..locked = !me.ability
         ..best = profile?.best ?? 0
@@ -614,7 +762,7 @@ class IslandGame extends Game {
         ..reloading = gun != null && me.reload > 0
         ..boat = me.boat == null ? -1 : me.boat!.life / me.boat!.def.life
         ..placing = placing
-        ..problem = placing == null ? null : world.problem(me, placing!)
+        ..problem = placing != null ? world.problem(me, placing!) : _placingBoat ? world.boatProblem(me) : null
         ..gems = Map.of(me.gems);
       final st = panel.value?.station;
       if (st != null && !world.near(me, st)) panel.value = null; // walked away
@@ -633,10 +781,15 @@ class IslandGame extends Game {
     }
     if (world.phase != _phase) {
       if (_phase >= 0) save();
+      if (_phase >= 0 && world.phase == 1) notice('Night is approaching...');
       if (_phase >= 0) sound?.play(world.phase == 1 ? 'horn' : world.phase == 2 ? 'night' : 'dawn');
       _phase = world.phase;
     }
+    if (_night >= 0 && world.night > _night) _float(0, -120, 'Night ${world.night} begins', const Color(0xffffffff));
+    _night = world.night * 1.0;
     for (final f in world.fires) {
+      if ((_fuels[f] ?? 0) >= 25 && f.fuel < 25 && f.fuel > 0) notice(f == world.fires.first ? 'Fire is low - bring wood!' : 'A campfire is low - bring wood!');
+      _fuels[f] = f.fuel;
       if (f.fuel > 0) {
         _lit.add(f);
       } else if (_lit.remove(f)) {
@@ -706,7 +859,7 @@ class IslandGame extends Game {
       return f.t > (f.kind.woody ? 1.55 : .38);
     });
     for (final d in world.drops) {
-      (_dv[d] ??= _DropView(_rnd(0, tau))).t += dt;
+      (_dv[d] ??= _dropView(d)).t += dt;
     }
     if (_dv.length > world.drops.length) {
       final live = world.drops.toSet();
@@ -719,6 +872,24 @@ class IslandGame extends Game {
       if (x.life <= 0) x.p.dispose();
       return x.life <= 0;
     });
+  }
+
+  _DropView _dropView(Drop d) {
+    if ((d.x - camX).abs() < 900 && (d.y - camY).abs() < 900) {
+      _emit(_over, d.x, d.y - 6, 0, -20, .5, .16, .02, switch (d.kind) { DropKind.wood => 0xffd9a0, DropKind.food => 0xffb3b3, DropKind.diamond => 0x7fe9ff, _ => d.kind.item ? 0xffe9a8 : 0xdfe8f5 }, .8);
+    }
+    final from = d.kind == DropKind.scrap ? StructKind.smelter : foods.containsKey(d.kind) ? StructKind.pot : null;
+    Struct? st;
+    var best = 160.0;
+    for (final s in world.structs) {
+      if (s.kind != from) continue;
+      final q = hypot(s.x - d.x, s.y - d.y);
+      if (q < best) {
+        best = q;
+        st = s;
+      }
+    }
+    return _DropView(_rnd(0, tau), st == null ? null : (st.x, st.y - 18));
   }
 
   @override
@@ -756,15 +927,19 @@ class IslandGame extends Game {
     cam();
     _ground(c, hw, hh, viewR);
     _drawPools(c, hw, hh);
+    _drawRipples(c);
     _zones(c);
     _atlas(c, _under, false);
     _entities(c, hw, hh);
     _atlas(c, _smoke, false);
     c.restore();
-    _night(c, w, h);
+    _nightfall(c, w, h);
+    _fog(c, w, h);
     cam();
     _fires(c, hw, hh);
     _lavaGlow(c, hw, hh);
+    _stationGlow(c, hw, hh);
+    _drawSlashes(c);
     _atlas(c, _over, true);
     _eyes(c, hw, hh);
     _drawShots(c);
@@ -782,6 +957,7 @@ class IslandGame extends Game {
     }
     c.restore();
     _stormSky(c);
+    _vignette(c);
     if (_hurt > 0 || me.down || me.hp < me.maxHp * .3) {
       final a = math.max(_hurt / .3 * .5, me.down ? .5 : me.hp < me.maxHp * .3 ? .2 + .1 * math.sin(t * 5) : 0.0);
       c.drawRect(full, Paint()..shader = ui.Gradient.radial(full.center, full.longestSide * .6, [const Color(0x00b71c1c), Color.fromRGBO(183, 28, 28, a)], const [.45, 1]));
@@ -850,6 +1026,7 @@ class IslandGame extends Game {
     _boatItems(items, hw, hh);
     _turretItems(items);
     if (placing != null) items.add(_Item(1e9, _ghost));
+    if (_placingBoat) items.add(_Item(1e9, _boatGhost));
     for (final v in _mv.values) {
       if (!_onScreen(v.x, v.y, hw, hh)) continue;
       final k = _looks[v.m.kind]!;
@@ -882,7 +1059,8 @@ class IslandGame extends Game {
     }
     if (skew != 0) c.skew(-skew, 0);
     if (v != null && v.pop < 1) c.scale(.2 + .8 * (1 - math.pow(1 - v.pop, 3)));
-    _pic(c, im, w, h, .5, ay);
+    final tint = _resTint(r);
+    _pic(c, im, w, h, .5, ay, tint == null ? null : (Paint()..filterQuality = FilterQuality.medium..colorFilter = ColorFilter.mode(tint, BlendMode.modulate)));
     c.restore();
     if (v != null && v.bar > 0 && r.hp < r.kind.hp) {
       final n = r.kind.hp.round(), tot = n * 9.0 + (n - 1) * 3, y = r.y - h * ay - 14;
@@ -913,10 +1091,12 @@ class IslandGame extends Game {
   }
 
   void _drawDrop(Canvas c, Drop d) {
-    final v = _dv[d], im = art.drops[d.kind]!, e = v?.t ?? 0, u = math.min(1.0, e / .35), hop = math.sin(u * math.pi) * 26 * (1 - u * .3);
-    _shadowAt(c, d.x, d.y + 4, .6, .35);
+    final v = _dv[d], from = v?.from, im = art.drops[d.kind]!, e = v?.t ?? 0, u = math.min(1.0, e / (from == null ? .35 : .5)), hop = math.sin(u * math.pi) * (from == null ? 26 : 46) * (1 - u * .3);
+    final x = from == null ? d.x : from.$1 + (d.x - from.$1) * u, y = from == null ? d.y : from.$2 + (d.y - from.$2) * u;
+    _shadowAt(c, x, y + 4, .6, .35);
     c.save();
-    c.translate(d.x, d.y - hop + (u >= 1 ? math.sin(t * 3 + (v?.ph ?? 0)) * 1.2 : 0));
+    c.translate(x, y - hop + (u >= 1 ? math.sin(t * 3 + (v?.ph ?? 0)) * 1.2 : 0));
+    if (from != null && u < 1) c.rotate(e * 14); // tumbling out of the pot or smelter
     c.scale(.85 * (.3 + .7 * math.min(1, u * 1.6)));
     _pic(c, im, im.width / 2, im.height / 2, .5, .5);
     c.restore();
@@ -946,6 +1126,7 @@ class IslandGame extends Game {
       sy = 1 + .025 * b;
       sx = 1 - .015 * b;
     }
+    final turn = w.view == 'side' ? rock * -w.flip : rock * .5;
     void tool() {
       final gun = p.gun;
       if (gun != null && w.work <= 0) {
@@ -961,7 +1142,8 @@ class IslandGame extends Game {
         return;
       }
       final rest = w.swingT < 0 && w.work > 0 && (w.tool == 'axe' || w.tool == 'pick'); // held still between two swings
-      if (w.swingT < 0 && !rest || w.tool.isEmpty || Gun.values.any((g) => g.name == w.tool)) return;
+      if (w.swingT < 0 && !rest) return _held(c, p, w, h, lift, turn, sy);
+      if (w.tool.isEmpty || Gun.values.any((g) => g.name == w.tool)) return;
       if (w.tool == 'rod') {
         final o = Offset(w.x, w.y - 10), d = Offset(math.cos(w.swingA), math.sin(w.swingA) - .5);
         c.drawLine(o, o + d * 46, Paint()
@@ -995,11 +1177,12 @@ class IslandGame extends Game {
     if (w.view == 'back') tool();
     c.save();
     c.translate(w.x, w.y + 10 - lift);
-    c.rotate(w.fall > 0 ? w.fall * 1.45 : w.view == 'side' ? rock * -w.flip : rock * .5);
+    c.rotate(w.fall > 0 ? w.fall * 1.45 : turn);
     c.scale(w.flip * sx, sy);
-    _pic(c, im, im.width * k, h, .5, .98);
+    _pic(c, im, im.width * k, h, .5, .98, w.fall > 0 ? (Paint()..filterQuality = FilterQuality.medium..colorFilter = ColorFilter.mode(Color.lerp(const Color(0xffffffff), const Color(0xff777777), w.fall)!, BlendMode.modulate)) : null);
     c.restore();
     if (w.view != 'back') tool();
+    _reloadRing(c, p, w);
   }
 
   /// Health above the head, and your own stamina standing to the right: over the darkness, so they can always be read.
@@ -1026,7 +1209,7 @@ class IslandGame extends Game {
     }
   }
 
-  void _night(Canvas c, double w, double h) {
+  void _nightfall(Canvas c, double w, double h) {
     final k = world.clock, d = darkness(k);
     if (d <= .005) return;
     var col = const Color(0xff0a0e2e);
@@ -1091,7 +1274,7 @@ class IslandGame extends Game {
 
   void _fireflies(Canvas c, double hw, double hh) {
     final nk = darkness(world.clock) / .74;
-    if (nk < .1) return;
+    if (nk < .1 || me.boat != null) return;
     final tr = <RSTransform>[], cl = <Color>[];
     for (var i = 0; i < _fly.length ~/ 3; i++) {
       final ph = _fly[i * 3 + 2] * tau, x = camX + (_fly[i * 3] * 2 - 1) * hw + math.sin(t * .6 + ph) * 40, y = camY + (_fly[i * 3 + 1] * 2 - 1) * hh + math.cos(t * .5 + ph) * 30;
@@ -1111,12 +1294,15 @@ class IslandGame extends Game {
     final a = math.atan2(y, x), k = math.min((w / 2 - 46) / math.max(.001, math.cos(a).abs()), (h / 2 - 160) / math.max(.001, math.sin(a).abs()));
     c.save();
     c.translate(w / 2 + math.cos(a) * k, h / 2 + math.sin(a) * k);
-    c.drawCircle(Offset.zero, 17, Paint()..color = const Color(0xa6000000));
+    c.drawCircle(Offset.zero, 21, Paint()..color = const Color(0xb3000000));
+    c.drawCircle(Offset.zero, 21, Paint()..style = PaintingStyle.stroke..strokeWidth = 2..color = const Color(0xffffa040));
+    final fe = _label('🔥', 20);
+    fe.paint(c, Offset(-fe.width / 2, -fe.height / 2));
     c.rotate(a);
-    c.drawPath(Path()..addPolygon(const [Offset(12, 0), Offset(-6, -9), Offset(-2, 0), Offset(-6, 9)], true), Paint()..color = const Color(0xffffa040));
+    c.drawPath(Path()..addPolygon(const [Offset(34, 0), Offset(24, -8), Offset(24, 8)], true), Paint()..color = const Color(0xffffa040));
     c.rotate(-a);
-    final p = _label('${(hypot(x, y) / zoom / 100).round() * 10} m', 12);
-    p.paint(c, Offset(_clamp(-p.width / 2, -math.cos(a) * k - w / 2 + 4, w / 2 - math.cos(a) * k - p.width - 4), 19));
+    final p = _label('${(hypot(x, y) / zoom / 100).round() * 10}m', 12);
+    p.paint(c, Offset(_clamp(-p.width / 2, -math.cos(a) * k - w / 2 + 4, w / 2 - math.cos(a) * k - p.width - 4), 23));
     c.restore();
   }
 

@@ -100,6 +100,7 @@ class Player {
   final int id;
   final ClassDef cls;
   String name = ''; // shown over the head
+  bool inf = false; // a test account: the bag is always full
   int best = 0; // the most days survived in one run, shown next to the name
   final Input input = Input();
   double x = 0, y = 0, facing = math.pi / 2, sta, staMost, tea = 0, staWait = 0, actWait = 0, hitWait = 0, hp, kx = 0, ky = 0, kt = 9; // k: being knocked back
@@ -110,6 +111,7 @@ class Player {
   int isl = 0; // the island it stands on, -1 at sea
   Boat? boat;
   Pool? fishing;
+  DropKind? lastFish;
   double _fishAt = 0, _burnT = 0;
   Gun? gun; // in the hand instead of a melee weapon
   final Map<Gun, int> mag = {for (final g in Gun.values) g: 0};
@@ -158,6 +160,10 @@ class TradeEv extends Ev { TradeEv(this.player, this.loot); final int player; fi
 class BoomEv extends Ev { BoomEv(this.x, this.y, this.r); final double x, y, r; }
 class BlockEv extends Ev { BlockEv(this.x, this.y); final double x, y; }
 class VendorHomeEv extends Ev { VendorHomeEv(this.player, this.vendor); final int player; final Vendor vendor; }
+class DiaEv extends Ev { DiaEv(this.player, this.n); final int player, n; }
+class XpEv extends Ev { XpEv(this.player, this.n); final int player, n; }
+class FloatEv extends Ev { FloatEv(this.player, this.text, this.color, [this.sound = '']); final int player, color; final String text, sound; } // rises from the player
+class GoneEv extends Ev { GoneEv(this.x, this.y); final double x, y; } // a trader's twin has left
 class AbilityEv extends Ev { AbilityEv(this.player); final int player; }
 
 const int mapVersion = 3;
@@ -337,6 +343,11 @@ class World {
     _stepBattle(dt);
     for (final p in players) {
       _stepPlayer(p, dt);
+      if (!p.inf) continue;
+      for (final k in const [DropKind.wood, DropKind.stone, DropKind.food, DropKind.scrap, DropKind.meat, DropKind.gold, DropKind.pelt, DropKind.apelt]) {
+        p.bag[k] = 999;
+      }
+      scrapFound = true;
     }
     _stepTwins(dt);
     _stepVendor(dt);
@@ -352,11 +363,16 @@ class World {
     }
   }
 
-  void _award(Player p, int n, String why) => p.gems[why] = (p.gems[why] ?? 0) + math.max(1, jsRound(n * p.cls.dia));
+  void _award(Player p, int n, String why) {
+    final k = math.max(1, jsRound(n * p.cls.dia));
+    p.gems[why] = (p.gems[why] ?? 0) + k;
+    events.add(DiaEv(p.id, k));
+  }
 
   void _gainXp(Player p, int n) {
     final before = levelOf(p.xp);
     p.xp += n;
+    if (n >= 3) events.add(XpEv(p.id, n));
     final lv = levelOf(p.xp);
     if (lv == before) return;
     final more = staMax(lv) - p.staMost;
@@ -471,7 +487,8 @@ class World {
   /// What ACT would do right now, for the button's label.
   String actLabel(Player p) {
     if (p.boat != null) return p.gear.contains('rod') && _poolNear(p) != null ? 'FISH' : 'GET OUT';
-    if (_boatNear(p) != null) return 'BOARD';
+    final boat = _boatNear(p);
+    if (boat != null) return boat.riders.length < boat.def.riders ? 'BOARD' : 'FULL';
     if (_chestNear(p) != null) return 'OPEN';
     if (_poolNear(p) != null) return 'FISH';
     final g = _gateNear(p);
@@ -572,11 +589,11 @@ class World {
       events.add(SwingEv(p.id, p.facing, 'rod'));
       events.add(SplashEv(p.x + math.cos(p.facing) * 80, p.y + math.sin(p.facing) * 80));
       if (_rnd.nextBool()) {
-        final n = math.min(math.max(1, jsRound(2 * p.cls.food)), bagMax - p.bag[DropKind.food]!);
+        final n = math.max(0, math.min(math.max(1, jsRound(2 * p.cls.food)), bagMax - p.bag[DropKind.food]!));
         p.bag[DropKind.food] = p.bag[DropKind.food]! + n;
-        events.add(ToastEv('You reeled in $n 🍓', p.id));
+        events.add(FloatEv(p.id, '+$n 🍓 fish!', 0xff9be7ff, 'pickup'));
       } else {
-        events.add(ToastEv('Nothing bites.', p.id));
+        events.add(FloatEv(p.id, 'Nothing bit...', 0xffcfd8dc));
       }
       return;
     }

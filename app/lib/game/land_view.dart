@@ -71,6 +71,19 @@ extension _Ground on IslandGame {
       pts.add(o(a, snowIn(a)));
     }
     final land = _Land(_poly(s, (a) => edge(a) + 10), _poly(s, edge), _sandP, _grassP, 1, [_Layer(grass, _grassP, _rim(0x5925552a, 10)), _Layer(Path()..addPolygon(pts, true), _snowP, _rim(0x59ffffff, 12))]);
+    final blown = mulberry(31); // snow blown out of the snow quarter onto the grass, thinner further out
+    for (var i = 0; i < 1400; i++) {
+      final a = snowA + (blown() - .5) * 2.4, d = 1000 + blown() * (homeR - 1100), x = math.cos(a) * d, y = math.sin(a) * d;
+      final keep = blown(), w = 5 + blown() * 12;
+      if (inSnow(x, y) || d > edge(a) - 70) continue;
+      var off = 140.0;
+      for (var q = 14.0; q < 140 && off > 139; q += 14) {
+        for (var k = 0; k < 8; k++) {
+          if (inSnow(x + math.cos(k * tau / 8) * q, y + math.sin(k * tau / 8) * q)) off = q;
+        }
+      }
+      if (keep < 1 - off / 140) land.blobs.add((Rect.fromCenter(center: Offset(x, y), width: w * 2, height: w * 1.1), const Color(0x8cf2f7fc)));
+    }
     final rng = mulberry(7);
     for (var i = 0; i < 3413; i++) {
       final a = rng() * tau, d = math.sqrt(rng()) * (homeR - 110);
@@ -251,16 +264,26 @@ extension _Ground on IslandGame {
     for (final l in world.loot) {
       if (!_onScreen(l.cab > 0 ? l.cx : l.x, l.cab > 0 ? l.cy : l.y, hw + 160, hh + 160)) continue;
       if (l.cab == 0) _spotItems(items, l);
-      if (l.kind != 'chest') {
-        items.add(_Item(l.cy, (c) => _pile(c, art.things['${l.kind}${l.open ? 1 : 0}']!, l.cx, l.cy, 1, .85)));
+      final age = l.open ? t - (_openedAt[l] ?? -1e9) : 0.0; // an opened one stays a few seconds, fades, and is gone
+      void faded(Canvas c, VoidCallback draw) {
+        if (age <= 5) return draw();
+        c.saveLayer(Rect.fromCenter(center: Offset(l.cx, l.cy), width: 200, height: 200), Paint()..color = Color.fromRGBO(255, 255, 255, _clamp(1 - (age - 5) / 1.5, 0, 1)));
+        draw();
+        c.restore();
+      }
+
+      if (age > 6.5) {
+        // gone
+      } else if (l.kind != 'chest') {
+        items.add(_Item(l.cy, (c) => faded(c, () => _pile(c, art.things['${l.kind}${l.open ? 1 : 0}']!, l.cx, l.cy, 1, .85))));
       } else if (l.tier > 0) {
         _shadowAt(c, l.cx, l.cy + 6, 1.1, .5);
-        items.add(_Item(l.cy, (c) {
-          c.save();
-          c.translate(l.cx, l.cy);
-          _pic(c, art.chests[(l.tier - 1) * 2 + (l.open ? 1 : 0)], 60, 50, .5, .8);
-          c.restore();
-        }));
+        items.add(_Item(l.cy, (c) => faded(c, () {
+              c.save();
+              c.translate(l.cx, l.cy);
+              _pic(c, art.chests[(l.tier - 1) * 2 + (l.open ? 1 : 0)], 60, 50, .5, .8);
+              c.restore();
+            })));
       }
       if (l.trader > 0) {
         _shadowAt(c, l.tx, l.ty + 8, .9, .5);

@@ -8,7 +8,9 @@ class _Float {
         py = y;
   final double ph;
   double px, py, x, y, a, flip = 1, wake = 0, speed = 0, row = 0, rowing = 0; // row: where the oars are in their stroke; rowing: 0 at rest, 1 at full swing
-  bool leaving = false;
+  int mode = 0; // a shark: 0 just a fin, 1 leaping out, 2 swimming, 3 leaping back under
+  double mt = 0;
+  bool splashed = false;
 }
 
 class _Blast {
@@ -84,10 +86,7 @@ extension _SeaPictures on IslandGame {
     }
     for (final s in world.sharks) {
       final f = step(s, s.x, s.y, s.facing);
-      if (s.out >= 0 && !f.leaving) {
-        f.leaving = true;
-        _splash(s.x, s.y, true);
-      }
+      _stepShark(s, f, dt);
       if ((f.wake -= dt) <= 0) {
         f.wake = .09;
         _emit(_under, f.x - math.cos(f.a) * 46, f.y - math.sin(f.a) * 46, _rnd(-8, 8), _rnd(-8, 8), .9, .1, .35, 0xffffff, .35);
@@ -213,47 +212,6 @@ extension _SeaPictures on IslandGame {
     final x = f.x - math.cos(f.a) * len * .55, y = f.y - math.sin(f.a) * len * .55 + 4;
     c.drawRRect(RRect.fromLTRBR(x - 21, y - 1, x + 21, y + 6, const Radius.circular(3)), Paint()..color = const Color(0xa6000000));
     c.drawRRect(RRect.fromLTRBR(x - 20, y, x - 20 + 40 * k, y + 5, const Radius.circular(2)), Paint()..color = Color(k > .5 ? 0xff66bb6a : k > .2 ? 0xffffb74d : 0xffef5350));
-  }
-
-  void _drawShark(Canvas c, Shark s, _Float f) {
-    final near = _clamp(1.6 - hypot(f.x - me.x, f.y - me.y) / 420, 0, 1), up = s.bite > 0 ? math.sin(s.bite / .4 * math.pi) : 0.0;
-    final a = s.out < 0 ? 1.0 : _clamp(1 - s.out / sharkLeave, 0, 1), sway = math.sin(t * 5 + f.ph);
-    c.save();
-    c.translate(f.x, f.y - up * 14 - (s.out >= 0 ? math.sin(math.min(1, s.out / .8) * math.pi) * 46 : 0));
-    c.rotate(f.a);
-    c.scale(.62 * (1 + up * .15));
-    // the body shows darkly through the water; it comes clear when it leaps to bite
-    final body = Paint()..color = Color.lerp(const Color(0xff0c2c40), const Color(0xff5d7484), math.max(up, s.out >= 0 ? a : 0))!.withValues(alpha: a * math.max(up, .25 + .5 * near));
-    c.drawPath(
-        Path()
-          ..moveTo(118, 0)
-          ..cubicTo(90, -40, 20, -44, -60, -14)
-          ..lineTo(-96, -6)
-          ..lineTo(-140, -38 + sway * 12)
-          ..lineTo(-122, sway * 8)
-          ..lineTo(-140, 38 + sway * 12)
-          ..lineTo(-96, 6)
-          ..lineTo(-60, 14)
-          ..cubicTo(20, 44, 90, 40, 118, 0)
-          ..close(),
-        body);
-    for (final sd in const [-1.0, 1.0]) {
-      c.drawPath(Path()..addPolygon([Offset(38, 26 * sd), Offset(-12, 76 * sd), Offset(0, 24 * sd)], true), body);
-    }
-    if (near > .2 || up > 0) {
-      for (final sd in const [-1.0, 1.0]) {
-        c.drawCircle(Offset(84, 18 * sd), 4, Paint()..color = Color.fromRGBO(0, 0, 0, a * .8));
-      }
-    }
-    c.restore();
-    // the fin stays upright
-    c.save();
-    c.translate(f.x, f.y);
-    c.scale(math.cos(f.a) < 0 ? -1 : 1, 1);
-    c.drawPath(Path()..moveTo(16, 4)..quadraticBezierTo(0, -14, -14, -30 * a - 2)..quadraticBezierTo(-20, -8, -18, 4)..close(), Paint()..color = Color.fromRGBO(72, 92, 106, a));
-    c.drawPath(Path()..moveTo(16, 4)..quadraticBezierTo(0, -14, -14, -30 * a - 2)..quadraticBezierTo(-8, -10, 2, 4)..close(), Paint()..color = Color.fromRGBO(108, 130, 145, a));
-    c.drawOval(const Rect.fromLTWH(-26, 1, 48, 7), Paint()..color = Color.fromRGBO(255, 255, 255, .45 * a));
-    c.restore();
   }
 
   // ---- guns and abilities ----

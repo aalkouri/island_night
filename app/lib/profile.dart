@@ -16,6 +16,8 @@ class Profile extends ChangeNotifier {
   String last = classes.first.id, name = '', email = '', token = '';
   bool guest = false, inf = false; // guest: chose to play without an account; inf: a test account with everything
   String message = ''; // for the sign-in screen
+  double zoom = .85; // these two are this phone's, whoever is signed in
+  bool muted = false;
   SharedPreferences? _store;
   Timer? _later;
 
@@ -30,6 +32,8 @@ class Profile extends ChangeNotifier {
       p.token = s.getString('token') ?? '';
       p.email = p.token.isEmpty ? '' : s.getString('email') ?? '';
       p.guest = s.getBool('guest') ?? false;
+      p.zoom = s.getDouble('zoom') ?? .85;
+      p.muted = s.getBool('muted') ?? false;
       p._read();
     } catch (e) {
       debugPrint('Profile: $e');
@@ -81,6 +85,16 @@ class Profile extends ChangeNotifier {
     if (!signedIn) return;
     _later?.cancel();
     _later = Timer(const Duration(seconds: 3), sync);
+  }
+
+  void keepZoom(double z) {
+    zoom = z;
+    _store?.setDouble('zoom', z);
+  }
+
+  void keepMuted(bool m) {
+    muted = m;
+    _store?.setBool('muted', m);
   }
 
   // ---- accounts ----

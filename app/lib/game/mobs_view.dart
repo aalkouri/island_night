@@ -72,6 +72,7 @@ extension _MobPictures on IslandGame {
         v.flip = 1;
       }
       v.lift += ((m.air ? 1 : 0) - v.lift) * math.min(1, dt * 4);
+      if (m.kind == MobKind.charger && v.speed > 90 && _r.nextDouble() < dt * 25) _emit(_under, v.x - math.cos(m.facing) * 40 + _rnd(-14, 14), v.y + 18 + _rnd(-8, 8), -math.cos(m.facing) * 30, _rnd(-14, 6), .7, .32, .8, 0xd9c79a, .45); // dust kicked up by the charge
       if (m.kind.night && world.phase != 2 && _r.nextDouble() < dt * 14) _emit(_over, v.x + _rnd(-8, 8), v.y - 8, _rnd(-10, 10), _rnd(-50, -20), .6, .12, .02, 0xffb347, .8); // burning in the sun
       if (m.kind.night && world.phase == 2 && _r.nextDouble() < dt * .12 && hypot(v.x - me.x, v.y - me.y) < 520) sound?.play('growl', v.x - me.x, v.y - me.y);
     }
@@ -157,16 +158,21 @@ extension _MobPictures on IslandGame {
             : rock * .5;
     c.save();
     c.translate(v.x + ox, v.y + k.feet - lift + oy);
-    c.rotate(turn);
+    c.rotate(turn + (m.trapT > 0 ? math.sin(t * 34) * .06 : 0));
     c.scale(v.flip * sx, sy);
     Paint? p;
-    if (v.flash > 0 || v.age < .4) {
+    if (v.flash > 0 || v.age < .4 || m.trapT > 0) {
       p = Paint()..filterQuality = FilterQuality.medium;
+      if (m.trapT > 0) p.colorFilter = const ColorFilter.mode(Color(0xff8fb4ff), BlendMode.modulate);
       if (v.flash > 0) p.colorFilter = const ColorFilter.mode(Color(0xffff9a90), BlendMode.modulate);
       if (v.age < .4) p.color = Color.fromRGBO(255, 255, 255, v.age / .4);
     }
     _pic(c, im, im.width * h / im.height, h, .5, .98, p);
     c.restore();
+    if (m.trapT > 0) {
+      final p = _label('TRAPPED ${m.trapT.ceil()}', 15, const Color(0xffffe082));
+      p.paint(c, Offset(v.x - p.width / 2, v.y + k.feet - h - 24));
+    }
     if (m.kind != MobKind.charger) _mobBar(c, v, k, v.y + k.feet - h - 9 - (k.gait == _Gait.float ? h * .16 : 0));
   }
 

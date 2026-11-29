@@ -255,7 +255,8 @@ extension Places on World {
       l.twin = 0;
       if (o == null) continue;
       o.twin = o.trader = 0;
-      events.add(ToastEv('You found the ${traders[l.trader]!.name}!'));
+      events.add(GoneEv(o.tx, o.ty));
+      events.add(ToastEv('You found the ${traders[l.trader]!.name}! The other one has left.'));
     }
   }
 

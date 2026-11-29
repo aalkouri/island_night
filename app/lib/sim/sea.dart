@@ -67,6 +67,7 @@ extension Sea on World {
           q.down = true;
           events.add(DownEv(id));
         }
+        _tellRiders(b, 'The boat fell apart!');
         b.riders.clear();
         events.add(SplashEv(b.x, b.y, true));
         continue;
@@ -152,11 +153,20 @@ extension Sea on World {
     p.y = s.y + dy * k;
   }
 
+  (double, double) boatSpot(Player p) => (p.x + math.cos(p.facing) * boatAhead, p.y + math.sin(p.facing) * boatAhead);
+
+  /// Why a boat cannot be put down here, or null.
+  String? boatProblem(Player p) {
+    if (p.boat != null) return 'You are already in a boat.';
+    final (x, y) = boatSpot(p);
+    if (!isWater(x, y)) return 'Boats only go in the water: stand at the shore and face the sea.';
+    return boats.any((b) => hypot(b.x - x, b.y - y) < 90) ? 'Too close to another boat.' : null;
+  }
+
   Result _placeBoat(Player p, int i) {
-    if (p.boat != null) return _no('Not now.');
-    final x = p.x + math.cos(p.facing) * boatAhead, y = p.y + math.sin(p.facing) * boatAhead;
-    if (!isWater(x, y)) return _no('A boat can only go in the water: stand at the shore and face the sea.');
-    if (boats.any((b) => hypot(b.x - x, b.y - y) < 90)) return _no('Too close to another boat.');
+    final why = boatProblem(p);
+    if (why != null) return _no(why);
+    final (x, y) = boatSpot(p);
     boats.add(Boat(_nextId++, p.slots.removeAt(i), x, y, p.facing));
     events.add(SplashEv(x, y));
     return _yes('Walk up to the boat and press ACT to get in.');
@@ -174,7 +184,7 @@ extension Sea on World {
     p.slots.removeAt(i);
     fires.add(Fire(p.x, p.y, n, fuel: 120));
     events.add(BuildEv(p.x, p.y));
-    return _yes('The campfire is lit. It keeps the night away like the one at home.');
+    return _yes('Campfire lit! Feed it wood to keep it burning.');
   }
 
   void _stepSharks(double dt) {
@@ -264,10 +274,11 @@ extension Sea on World {
     p.fishing = null;
     if (q == null) return _no('');
     if (!pools.contains(q) || q.left <= 0) return _no('The fish swam away.');
-    if (!caught || time - p._fishAt < 2 || tooFarToFish(p, q)) return _no('It got away!');
+    if (!caught || time - p._fishAt < 2.5 || tooFarToFish(p, q)) return _no('It got away!');
     q.left--;
     final k = [DropKind.fish1, DropKind.fish2, DropKind.fish3][q.kind - 1];
+    p.lastFish = k;
     p.bag[k] = math.min(bagMax, p.bag[k]! + 1);
-    return _yes('You caught a ${k.title.toLowerCase()}! Cook it in a pot.');
+    return _yes('You caught a ${k.title.toLowerCase()}! ${q.left > 0 ? '${q.left} more in this pool.' : 'That was the last fish here.'} Cook it in a pot.');
   }
 }

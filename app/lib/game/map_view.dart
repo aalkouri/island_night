@@ -10,10 +10,10 @@ const double mapCell = 250;
 /// Which parts of the world have been seen.
 class Explored {
   final Set<(int, int)> cells = {};
-  void visit(double x, double y) {
+  void visit(double x, double y, [int n = 1]) {
     final cx = (x / mapCell).round(), cy = (y / mapCell).round();
-    for (var i = -1; i <= 1; i++) {
-      for (var j = -1; j <= 1; j++) {
+    for (var i = -n; i <= n; i++) {
+      for (var j = -n; j <= n; j++) {
         cells.add((cx + i, cy + j));
       }
     }
@@ -154,7 +154,13 @@ class _MapViewState extends State<MapView> with SingleTickerProviderStateMixin {
             child: CustomPaint(painter: _MapPainter(_chart, widget.world, widget.me, widget.explored, _scale, _cx, _cy, _t)),
           ),
           Positioned(right: pad.right + 10, top: pad.top + 8, child: _btn('✕', widget.onClose)),
-          Positioned(right: pad.right + 10, bottom: pad.bottom + 20, child: Column(children: [_btn('+', () => _zoom(1.5)), _btn('−', () => _zoom(1 / 1.5))])),
+          Positioned(right: pad.right + 10, bottom: pad.bottom + 20, child: Column(children: [_btn('+', () {
+            if (_z <= 1.01) {
+              _cx = widget.me.x; // from the whole map it zooms in on you
+              _cy = widget.me.y;
+            }
+            _zoom(1.5);
+          }), _btn('−', () => _zoom(1 / 1.5))])),
           Positioned(
             left: pad.left + 16,
             bottom: pad.bottom + 22,
@@ -223,10 +229,16 @@ class _MapPainter extends CustomPainter {
     for (final l in world.loot) {
       final d = traders[l.trader];
       if (d == null || !seen.cells.contains(((l.tx / mapCell).round(), (l.ty / mapCell).round()))) continue;
-      icon(d.emoji, at(l.tx, l.ty), 18);
+      final o = at(l.tx, l.ty);
+      c.drawCircle(o, 22, Paint()..color = const Color(0xe60b1a2a));
+      c.drawCircle(o, 22, Paint()..style = PaintingStyle.stroke..strokeWidth = 3..color = const Color(0xffffd000));
+      icon(d.emoji, o, 25);
     }
     for (final b in world.boats) {
-      icon(b.kind.emoji, at(b.x, b.y), 18);
+      final o = at(b.x, b.y);
+      c.drawCircle(o, 14, Paint()..color = const Color(0xe60b1a2a));
+      c.drawCircle(o, 14, Paint()..style = PaintingStyle.stroke..strokeWidth = 2.5..color = Color(me.boat == b ? 0xffffd000 : 0xff4fc3f7));
+      icon(b.kind.emoji, o, 16);
     }
     for (final fire in world.fires) {
       final f = at(fire.x, fire.y), k = (fire.fuel / fuelMax(fire.lvl)).clamp(0.0, 1.0);
