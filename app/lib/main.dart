@@ -329,7 +329,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           ),
         ),
       ),
-      ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.placing == null && h.boatSlot < 0 ? const SizedBox.shrink() : _placing(h, pad)),
+      ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.placing == null ? const SizedBox.shrink() : _placing(h, pad)),
       Positioned(
         right: pad.right + (tall ? 12 : 144),
         bottom: pad.bottom + (tall ? 292 : 28),

@@ -62,7 +62,7 @@ class Recipe {
   bool get turns => build?.turns ?? false;
 
   /// Which part of the crafting menu it is in.
-  String get section => gear != null ? 'Tools' : build == StructKind.wall || build == StructKind.gate ? 'Defensive Structures' : 'Crafts';
+  String get section => gear != null ? 'Tools' : build == StructKind.wall || build == StructKind.gate || build == StructKind.spike || item == DropKind.trap ? 'Defensive Structures' : 'Crafts';
 }
 
 const recipeSections = ['Tools', 'Crafts', 'Defensive Structures'];
@@ -72,6 +72,8 @@ const List<Recipe> recipes = [
   Recipe('axe', 'Stone Axe', '🪓', 'Trees fall in 3 hits instead of 4.', gear: 'axe', wood: 3, stone: 4),
   Recipe('pick', 'Stone Pickaxe', '⛏️', 'Rocks break in 2 hits instead of 3.', gear: 'pick', wood: 3, stone: 5),
   Recipe('spear', 'Wooden Spear', '🔱', '+6 damage, and your attack becomes a long-reaching poke straight ahead.', gear: 'spear', wood: 4, stone: 3),
+  Recipe('spike', 'Spike Strip', '🗡️', 'Hurts anything hostile that runs over it until it wears out. You can walk on it.', build: StructKind.spike, max: 12, scrap: 3),
+  Recipe('trap', 'Trap', '🪤', 'Goes into a slot. Tap it to set it down. The Charger is stuck on it for 20 seconds.', item: DropKind.trap, scrap: 2),
   Recipe('wall', 'Wood Wall', '🚧', 'Blocks aliens until they break it down. Placed in front of you, near camp.', build: StructKind.wall, max: 60, wood: 6),
   Recipe('gate', 'Wood Gate', '🚪', 'About two walls wide. ACT opens and closes it. Weaker than a wall.', build: StructKind.gate, max: 8, wood: 12),
   Recipe('chest', 'Storage Chest', '📦', 'Only takes things in. Everything inside is used automatically when anyone crafts.', build: StructKind.chest, max: 1, wood: 15, stone: 5),
@@ -81,8 +83,6 @@ const List<Recipe> recipes = [
   Recipe('rockgate', 'Rock Gate', '🏰', 'Three times as tough as a wood gate.', build: StructKind.gate, mat: 'r', hp: 150, max: 8, stone: 16),
   Recipe('boat', 'Boat', '⛵', 'Takes two players across the sea to other islands. It goes into a slot: at the shore, face the sea and tap it.', item: DropKind.boat, wood: 20, scrap: 4),
   Recipe('campfire', 'Campfire', '🔥', 'Goes into a slot. Tap it to light a fire where you stand on an outer island, away from the shore. One per island. It works just like the fire at home.', item: DropKind.campfire, wood: 25, stone: 10),
-  Recipe('spike', 'Spike Strip', '🗡️', 'Hurts anything hostile that runs over it until it wears out. You can walk on it.', build: StructKind.spike, max: 12, scrap: 3),
-  Recipe('trap', 'Trap', '🪤', 'Goes into a slot. Tap it to set it down. The Charger is stuck on it for 20 seconds.', item: DropKind.trap, scrap: 2),
   Recipe('metalwall', 'Metal Wall', '⬜', 'Three times as tough as a rock wall.', build: StructKind.wall, mat: 'm', hp: 1350, max: 60, scrap: 4),
   Recipe('metalgate', 'Metal Gate', '🔩', 'Three times as tough as a rock gate.', build: StructKind.gate, mat: 'm', hp: 450, max: 8, scrap: 8),
 ];

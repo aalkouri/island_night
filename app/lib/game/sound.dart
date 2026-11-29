@@ -11,6 +11,7 @@ class Sound {
   final math.Random _r = math.Random();
   final Stopwatch _clock = Stopwatch()..start();
   SoundHandle? _fire;
+  int _fireVol = -1;
   bool _ready = false, _awake = true, _campfire = false, muted = false;
 
   // shortest time between two of the same sound, in ms
@@ -60,7 +61,7 @@ class Sound {
 
   /// Background: [night], [shore] (how much sea is on screen) and [fire] (how close it is), each 0..1.
   void ambience(double night, double shore, double fire) {
-    if (!_ready || !_awake) return;
+    if (!_ready || !_awake || _campfire) return;
     void set(String k, double v) {
       final q = (v * 2000).round();
       if (_vol[k] == q) return;
@@ -72,23 +73,33 @@ class Sound {
       }
     }
 
+    final q = (fire * fire * .7 * 200).round();
+    if (_fire case final f? when q != _fireVol) {
+      _fireVol = q;
+      SoLoud.instance.fadeVolume(f, q / 200, const Duration(milliseconds: 500));
+    }
     set('loop_waves', .003 + .15 * shore);
     set('loop_wind', .01 + .07 * night);
-    set('loop_crickets', .012 * night * (1 - .8 * fire));
+    set('loop_crickets', .012 * night * (1 - fire));
     set('loop_day', .16 * (1 - night)); // (the chords are stored at a quarter of their strength)
     set('loop_night', .2 * night);
   }
 
-  /// The crackling fire of the title screen.
+  /// The title screen: just its crackling fire. (In the game the same fire is heard near a burning one.)
   void campfire(bool on) {
     _campfire = on;
     final f = _fire;
     if (f == null) return;
+    _fireVol = -1;
     try {
       final s = SoLoud.instance;
-      if (on) s.setPause(f, !_awake);
+      s.setPause(f, !_awake);
       s.fadeVolume(f, on ? .8 : 0, Duration(milliseconds: on ? 900 : 500));
-      if (!on) s.schedulePause(f, const Duration(milliseconds: 600));
+      if (!on) return;
+      for (final h in _loops.values) {
+        s.fadeVolume(h, 0, const Duration(milliseconds: 500)); // only the fire: no waves, wind or crickets left over from the game
+      }
+      _vol.clear();
     } catch (e) {
       debugPrint('Fire sound: $e');
     }
@@ -111,7 +122,7 @@ class Sound {
       for (final h in _loops.values) {
         SoLoud.instance.setPause(h, p);
       }
-      if (_fire case final f? when _campfire) SoLoud.instance.setPause(f, p);
+      if (_fire case final f?) SoLoud.instance.setPause(f, p);
     } catch (e) {
       debugPrint('Sound: $e');
     }
