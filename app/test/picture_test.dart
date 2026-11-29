@@ -572,7 +572,7 @@ void main() {
       final dir = Platform.environment['SHOTS'];
       if (dir == null) return;
       await tester.runAsync(() async {
-        for (final a in ['bg_tall', 'panel', 'field', 'play', 'classbtn', 'logo', 'diamond']) {
+        for (final a in ['bg_tall', 'panel', 'field', 'play', 'classbtn', 'logo', 'atom', 'diamond']) {
           await precacheImage(a == 'panel' ? const ExactAssetImage('assets/ui/panel.webp', scale: 2) : a == 'field' ? const ExactAssetImage('assets/ui/field.webp', scale: 3.5) : a == 'classbtn' ? const ExactAssetImage('assets/ui/classbtn.webp', scale: 3) : AssetImage('assets/ui/$a.webp') as ImageProvider, key.currentContext!);
         }
       });

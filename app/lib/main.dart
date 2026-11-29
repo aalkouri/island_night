@@ -8,6 +8,7 @@ import 'game/island_game.dart';
 import 'game/map_view.dart';
 import 'game/sound.dart';
 import 'game_over.dart';
+import 'intro.dart';
 import 'lobby.dart';
 import 'menus.dart';
 import 'profile.dart';
@@ -27,16 +28,30 @@ class IslandNightApp extends StatefulWidget {
   State<IslandNightApp> createState() => _IslandNightAppState();
 }
 
-class _IslandNightAppState extends State<IslandNightApp> {
+class _IslandNightAppState extends State<IslandNightApp> with WidgetsBindingObserver {
   final Art _art = Art();
   final Sound _sound = Sound();
   Profile? _profile;
   IslandGame? _game; // none: on the title screen
   String _lastRun = '';
+  bool _intro = true;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) => _sound.awake(s == AppLifecycleState.resumed || s == AppLifecycleState.inactive);
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// The fire crackles while the title screen shows it.
+  void _crackle() => _sound.campfire(!_intro && _game == null);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _sound.load();
     Profile.load().then((p) {
       _sound.setMuted(p.muted);
@@ -54,6 +69,7 @@ class _IslandNightAppState extends State<IslandNightApp> {
       p.dropSave(); // it cannot be read
     }
     setState(() => _game = g);
+    _crackle();
   }
 
   void _leave(IslandGame g) {
@@ -62,6 +78,7 @@ class _IslandNightAppState extends State<IslandNightApp> {
       _lastRun = g.world.over ? 'Last run: $d day${d == 1 ? '' : 's'} survived  ·  +$n 💎' : '';
       _game = null;
     });
+    _crackle();
   }
 
   @override
@@ -71,12 +88,27 @@ class _IslandNightAppState extends State<IslandNightApp> {
         debugShowCheckedModeBanner: false,
         builder: (_, _) {
           final p = _profile, g = _game;
-          if (p == null) return const ColoredBox(color: Color(0xff0d2a40));
+          if (p == null) return const ColoredBox(color: introBack);
+          if (_intro) {
+            return Directionality(
+              textDirection: TextDirection.ltr,
+              child: Intro(
+                muted: p.muted,
+                onDone: () {
+                  setState(() => _intro = false);
+                  _crackle();
+                },
+              ),
+            );
+          }
           if (g == null) {
             return ListenableBuilder(
               listenable: p,
               builder: (_, _) => p.signedIn || p.guest
-                  ? LobbyPage(key: ValueKey(p.email), profile: p, lastRun: _lastRun, onPlay: (c) => setState(() => _game = IslandGame(art: _art, sound: _sound, cls: c, profile: p)), onContinue: () => _continue(p))
+                  ? LobbyPage(key: ValueKey(p.email), profile: p, lastRun: _lastRun, onPlay: (c) {
+                      setState(() => _game = IslandGame(art: _art, sound: _sound, cls: c, profile: p));
+                      _crackle();
+                    }, onContinue: () => _continue(p))
                   : LoginPage(profile: p),
             );
           }

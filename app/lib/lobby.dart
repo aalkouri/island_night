@@ -46,7 +46,11 @@ class TitlePage extends StatelessWidget {
                     ),
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text('Game by Amelia Alkouri', style: bold.copyWith(fontSize: 13, fontWeight: FontWeight.w500, color: const Color(0xb3ffffff))),
+                      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Image.asset('assets/ui/atom.webp', width: 34, height: 34),
+                        const SizedBox(width: 8),
+                        Flexible(child: Text('Game by Atom Interactive', style: bold.copyWith(fontSize: 14, fontWeight: FontWeight.w600))),
+                      ]),
                     ),
                   ]),
                 ),

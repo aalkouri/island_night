@@ -10,7 +10,8 @@ class Sound {
   final Map<String, int> _last = {}, _vol = {};
   final math.Random _r = math.Random();
   final Stopwatch _clock = Stopwatch()..start();
-  bool _ready = false, _awake = true, muted = false;
+  SoundHandle? _fire;
+  bool _ready = false, _awake = true, _campfire = false, muted = false;
 
   // shortest time between two of the same sound, in ms
   static const _gap = {'alienDie': 120, 'hit': 45, 'chop': 40, 'mine': 40, 'pick': 50, 'growl': 250, 'step': 90, 'whoosh': 40, 'rockbreak': 60};
@@ -29,6 +30,13 @@ class Sound {
         s.setProtectVoice(h, true);
       }
       _ready = true;
+      try {
+        final f = _fire = s.play(await s.loadAsset('assets/sound/fire.ogg'), volume: 0, looping: true, paused: true);
+        s.setProtectVoice(f, true);
+        campfire(_campfire);
+      } catch (e) {
+        debugPrint('Fire sound: $e');
+      }
       if (!_awake) _pause(true);
     } catch (e) {
       debugPrint('No sound: $e'); // the game plays on without it
@@ -71,6 +79,21 @@ class Sound {
     set('loop_night', .2 * night);
   }
 
+  /// The crackling fire of the title screen.
+  void campfire(bool on) {
+    _campfire = on;
+    final f = _fire;
+    if (f == null) return;
+    try {
+      final s = SoLoud.instance;
+      if (on) s.setPause(f, !_awake);
+      s.fadeVolume(f, on ? .8 : 0, Duration(milliseconds: on ? 900 : 500));
+      if (!on) s.schedulePause(f, const Duration(milliseconds: 600));
+    } catch (e) {
+      debugPrint('Fire sound: $e');
+    }
+  }
+
   void setMuted(bool m) {
     muted = m;
     if (_ready) SoLoud.instance.setGlobalVolume(m ? 0 : .8);
@@ -88,6 +111,7 @@ class Sound {
       for (final h in _loops.values) {
         SoLoud.instance.setPause(h, p);
       }
+      if (_fire case final f? when _campfire) SoLoud.instance.setPause(f, p);
     } catch (e) {
       debugPrint('Sound: $e');
     }
