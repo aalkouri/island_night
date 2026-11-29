@@ -100,6 +100,9 @@ void main() {
         if (!l.open) continue; // a wall is in the way of that spot
         n++;
         if (p.bag[DropKind.scrap] == 0) empty++;
+        for (final k in const [DropKind.foot, DropKind.pelt, DropKind.apelt, DropKind.meat]) {
+          expect(p.bag[k], 0); // only hunting gives these
+        }
       }
     }
     expect(n, greaterThan(400));

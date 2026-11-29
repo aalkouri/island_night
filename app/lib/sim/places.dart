@@ -159,6 +159,7 @@ extension Places on World {
 
   bool nearTrader(Player p, Loot l) => l.trader > 0 && hypot(p.x - l.tx, p.y - l.ty) < 150;
 
+  // (nothing that animals drop: that only comes from hunting)
   void _openChest(Player p, Loot l) {
     if (l.cab > 0 && _rnd.nextDouble() < cabinEmpty) {
       l.open = true;
@@ -178,12 +179,7 @@ extension Places on World {
     if (l.kind != 'chest') {
       // cabin furniture: scrap, and often something better
       give(DropKind.scrap, r2(2, 5));
-      final q = _rnd.nextDouble();
-      if (q < .3) {
-        give(DropKind.gold, r2(1, 2));
-      } else if (q < .5) {
-        give(DropKind.pelt, 1);
-      }
+      if (_rnd.nextDouble() < .3) give(DropKind.gold, r2(1, 2));
       if (_rnd.nextDouble() < .04) {
         _award(p, 1, 'chest');
         got.add('+1 💎');
