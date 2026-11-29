@@ -28,6 +28,7 @@ class Hud {
   bool tired = false;
   Map<DropKind, int> bag = const {};
   List<DropKind> slots = const [];
+  int slotCap = slotMax;
   int level = 1, tea = 0;
   String ability = '', gun = ''; // emoji, empty without one
   double abilityCd = 0, boat = -1; // boat: how much is left of it, 0..1
@@ -88,7 +89,7 @@ class _Text {
 }
 
 class _Who {
-  double px = 0, py = 0, x = 0, y = 0, speed = 0, walk = 0, dust = 0, fall = 0, swingT = -1, swingA = 0, reload = 0;
+  double px = 0, py = 0, x = 0, y = 0, speed = 0, walk = 0, dust = 0, fall = 0, swingT = -1, swingA = 0, reload = 0, work = 0; // work: how long the axe or pickaxe stays in the hand, in place of a gun
   String view = 'front', tool = '';
   double flip = 1;
 }
@@ -321,6 +322,7 @@ class IslandGame extends Game {
             w.swingT = 0;
             w.swingA = angle;
             w.tool = tool;
+            w.work = Gun.values.any((g) => g.name == tool) ? 0 : .75;
           }
           final gun = Gun.values.where((g) => g.name == tool).firstOrNull;
           if (gun == null) {
@@ -525,6 +527,7 @@ class IslandGame extends Game {
         _rustle(w.x, w.y, w.speed);
       }
       if (w.swingT >= 0 && (w.swingT += dt) > .42) w.swingT = -1;
+      w.work = math.max(0, w.work - dt);
       if (moving && w.speed > 30 && (w.dust -= dt) <= 0) {
         w.dust = .14;
         _emit(_under, w.x, w.y + 8, _rnd(-8, 8), _rnd(-8, 4), .5, .12, .3, 0xd9c79a, .35);
@@ -591,6 +594,7 @@ class IslandGame extends Game {
         ..over = world.over && _downT > 2.2 ? Map.of(world.kills) : null
         ..bag = Map.of(me.bag)
         ..slots = [...me.slots]
+        ..slotCap = slotCap(me)
         ..level = levelOf(me.xp)
         ..tea = me.tea.ceil()
         ..ability = me.cls.ability.emoji
@@ -759,6 +763,7 @@ class IslandGame extends Game {
     _aimArrow(c);
     _fireTip(c);
     _fireflies(c, hw, hh);
+    _playerBars(c, hw, hh);
     for (final x in _texts) {
       c.save();
       c.translate(x.x, x.y);
@@ -934,7 +939,7 @@ class IslandGame extends Game {
     }
     void tool() {
       final gun = p.gun;
-      if (gun != null) {
+      if (gun != null && w.work <= 0) {
         final gi = art.spr[gun.name]!, kick = w.swingT >= 0 && w.swingT < .12 ? 6 * (1 - w.swingT / .12) : 0.0, a = w.swingT >= 0 ? w.swingA : p.facing, len = gun == Gun.rifle ? 58.0 : 30.0;
         c.save();
         c.translate(w.x, w.y + 10 - h * .42);
@@ -946,7 +951,8 @@ class IslandGame extends Game {
         c.restore();
         return;
       }
-      if (w.swingT < 0 || w.tool.isEmpty) return;
+      final rest = w.swingT < 0 && w.work > 0 && (w.tool == 'axe' || w.tool == 'pick'); // held still between two swings
+      if (w.swingT < 0 && !rest || w.tool.isEmpty || Gun.values.any((g) => g.name == w.tool)) return;
       if (w.tool == 'rod') {
         final o = Offset(w.x, w.y - 10), d = Offset(math.cos(w.swingA), math.sin(w.swingA) - .5);
         c.drawLine(o, o + d * 46, Paint()
@@ -954,7 +960,7 @@ class IslandGame extends Game {
           ..strokeWidth = 3);
         return;
       }
-      final ti = art.spr[w.tool]!, s = w.swingT; // wind-up back, fast strike, recover
+      final ti = art.spr[w.tool]!, s = rest ? .42 : w.swingT; // wind-up back, fast strike, recover
       final off = s < .14 ? -1.1 * (s / .14) : s < .22 ? -1.1 + 1.9 * ((s - .14) / .08) : .8 * (1 - (s - .22) / .2);
       c.save();
       c.translate(w.x + math.cos(w.swingA) * 6, w.y + math.sin(w.swingA) * 6 + 10 - h * .42);
@@ -985,10 +991,21 @@ class IslandGame extends Game {
     _pic(c, im, im.width * k, h, .5, .98);
     c.restore();
     if (w.view != 'back') tool();
-    if (p == me && (p.sta < p.staMost * .99 || p.tired)) {
-      final f = p.sta / p.staMost, y = w.y - 44;
-      c.drawRRect(RRect.fromLTRBR(w.x - 17, y, w.x + 17, y + 5, const Radius.circular(2)), Paint()..color = const Color(0x8c000000));
-      c.drawRRect(RRect.fromLTRBR(w.x - 16, y + 1, w.x - 16 + 32 * f, y + 4, const Radius.circular(1.5)), Paint()..color = Color(p.tired ? (math.sin(t * 12) > 0 ? 0xffff5252 : 0xffb71c1c) : f < .3 ? 0xffffb74d : 0xffffee58));
+  }
+
+  /// Health above the head, and your own stamina standing to the right: over the darkness, so they can always be read.
+  void _playerBars(Canvas c, double hw, double hh) {
+    final back = Paint()..color = const Color(0xb3000000), full = Paint();
+    for (final p in world.players) {
+      final w = _who[p.id]!;
+      if (!_onScreen(w.x, w.y, hw, hh)) continue;
+      final f = _clamp(p.hp / p.maxHp, 0, 1), y = w.y - 50;
+      c.drawRRect(RRect.fromLTRBR(w.x - 23, y, w.x + 23, y + 8, const Radius.circular(4)), back);
+      if (f > 0) c.drawRRect(RRect.fromLTRBR(w.x - 21.5, y + 1.5, w.x - 21.5 + 43 * f, y + 6.5, const Radius.circular(2.5)), full..color = Color(f < .25 ? 0xffff5252 : 0xff66bb6a));
+      if (p != me || p.sta >= p.staMost * .99 && !p.tired) continue;
+      final g = _clamp(p.sta / p.staMost, 0, 1), x = w.x + 40, top = w.y - 36;
+      c.drawRRect(RRect.fromLTRBR(x, top, x + 7, top + 44, const Radius.circular(3.5)), back);
+      c.drawRRect(RRect.fromLTRBR(x + 1.5, top + 42.5 - 41 * g, x + 5.5, top + 42.5, const Radius.circular(2)), full..color = Color(p.tired ? (math.sin(t * 12) > 0 ? 0xffff5252 : 0xffb71c1c) : g < .3 ? 0xffffb74d : 0xffffee58));
     }
   }
 

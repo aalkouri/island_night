@@ -126,10 +126,10 @@ const Map<int, TraderDef> traders = {
   ]),
   3: TraderDef('Blacksmith', '⚒️', 'Trades scrap for weapons, guns included.', [
     Offer('sword', 'Iron Sword', '🗡️', '+8 melee damage.', {DropKind.scrap: 6}, gear: 'sword'),
-    Offer('pistol', 'Pistol', '🔫', 'ATTACK fires bullets: 18 damage, fast, long range. Holds 6 rounds, then reloads. Comes with 24 rounds.', {DropKind.scrap: 10}, gear: 'pistol'),
-    Offer('rifle', 'Rifle', '🎯', 'ATTACK fires one slow, heavy shot: 40 damage, very long range. One round, then a long reload. Comes with 10 rounds.', {DropKind.scrap: 18}, gear: 'rifle'),
-    Offer('ammoP', 'Pistol rounds', '🔸', '20 rounds for the pistol.', {DropKind.scrap: 2}, ammo: DropKind.ammoP, amount: 20),
-    Offer('ammoR', 'Rifle rounds', '🔹', '8 heavy rounds for the rifle.', {DropKind.scrap: 3}, ammo: DropKind.ammoR, amount: 8),
+    Offer('pistol', 'Makeshift Pistol', '🔫', 'ATTACK fires bullets: 18 damage, fast, long range. Holds 6 rounds, then reloads. Comes with 24 rounds.', {DropKind.scrap: 10}, gear: 'pistol'),
+    Offer('rifle', 'Makeshift Rifle', '🎯', 'ATTACK fires one slow, heavy shot: 40 damage, very long range. One round, then a long reload. Comes with 10 rounds.', {DropKind.scrap: 18}, gear: 'rifle'),
+    Offer('ammoP', 'Pistol rounds', '🔸', '20 rounds for the makeshift pistol.', {DropKind.scrap: 2}, ammo: DropKind.ammoP, amount: 20),
+    Offer('ammoR', 'Rifle rounds', '🔹', '8 heavy rounds for the makeshift rifle.', {DropKind.scrap: 3}, ammo: DropKind.ammoR, amount: 8),
   ]),
   4: TraderDef('Boat Dealer', '⚓', 'Sells bigger, faster boats that carry more loot.', [
     Offer('sloop', 'Sloop', '🚤', 'Faster, 3 riders, +2 item slots while aboard. Goes into a slot; tap it at the shore.', {DropKind.scrap: 8, DropKind.gold: 2}, item: DropKind.sloop),

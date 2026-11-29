@@ -7,7 +7,7 @@ class _Float {
       : px = x,
         py = y;
   final double ph;
-  double px, py, x, y, a, flip = 1, wake = 0, speed = 0;
+  double px, py, x, y, a, flip = 1, wake = 0, speed = 0, row = 0, rowing = 0; // row: where the oars are in their stroke; rowing: 0 at rest, 1 at full swing
   bool leaving = false;
 }
 
@@ -20,6 +20,11 @@ class _Blast {
 
 const _boatLen = {DropKind.boat: 106.0, DropKind.sloop: 132.0, DropKind.galleon: 166.0};
 
+
+/// The rowing boat's oars, back and front: where the picture goes on the boat's, and the point it turns around.
+const _oars = [(102.0, 79.0, 115.0, 100.0), (195.0, 89.0, 209.0, 111.0)];
+const _oarK = 106 / 288;
+
 extension _SeaPictures on IslandGame {
   void _beforeTick() {
     for (final f in _floats.values) {
@@ -31,6 +36,11 @@ extension _SeaPictures on IslandGame {
       if (f == null) continue;
       f.px = b.x;
       f.py = b.y;
+    }
+    final v = world.vendor, vf = v == null ? null : _floats[v];
+    if (vf != null) {
+      vf.px = v!.bx;
+      vf.py = v.by;
     }
     for (final s in world.sharks) {
       final f = _floats[s];
@@ -63,6 +73,15 @@ extension _SeaPictures on IslandGame {
         }
       }
     }
+    for (final b in world.boats) {
+      final f = _floats[b]!;
+      if (b.kind == DropKind.boat) _row(f, dt, b.riders.isNotEmpty && f.speed > 20, b.riders.length > 1);
+    }
+    final v = world.vendor;
+    if (v != null) {
+      final f = step(v, v.bx, v.by, v.ba);
+      _row(f, dt, v.sailing && f.speed > 20, false);
+    }
     for (final s in world.sharks) {
       final f = step(s, s.x, s.y, s.facing);
       if (s.out >= 0 && !f.leaving) {
@@ -74,8 +93,8 @@ extension _SeaPictures on IslandGame {
         _emit(_under, f.x - math.cos(f.a) * 46, f.y - math.sin(f.a) * 46, _rnd(-8, 8), _rnd(-8, 8), .9, .1, .35, 0xffffff, .35);
       }
     }
-    if (_floats.length > world.boats.length + world.sharks.length) {
-      final live = <Object>{...world.boats, ...world.sharks};
+    if (_floats.length > world.boats.length + world.sharks.length + (v == null ? 0 : 1)) {
+      final live = <Object>{...world.boats, ...world.sharks, ?v};
       _floats.removeWhere((o, _) => !live.contains(o));
     }
     _blasts.removeWhere((b) => (b.t += dt) > .5);
@@ -100,6 +119,34 @@ extension _SeaPictures on IslandGame {
         final a = _rnd(0, tau), d = _rnd(0, l.r * .7);
         _emit(_over, l.x + math.cos(a) * d, l.y + math.sin(a) * d * .8, _rnd(-10, 10), _rnd(-60, -25), _rnd(.6, 1.2), .08, .01, 0xff8a30, 1);
       }
+    }
+  }
+
+  void _row(_Float f, double dt, bool on, bool both) {
+    f.rowing += ((on ? 1 : 0) - f.rowing) * math.min(1, dt * 6);
+    if (!on) return;
+    final was = f.row;
+    f.row = (f.row + dt * 5.2 * _clamp(f.speed / 190, .6, 1.2)) % tau;
+    if (!(was < 4.9 && f.row >= 4.9)) return; // the blades dip in
+    for (final o in both ? _oars : _oars.skip(1)) {
+      final dx = (o.$3 - 144) * _oarK + 14, dy = (o.$4 + 66 - 96) * _oarK * f.flip, c = math.cos(f.a), s = math.sin(f.a);
+      _burst(_under, f.x + dx * c - dy * s, f.y + dx * s + dy * c, 4, 0xdff4ff, 46, .1);
+    }
+  }
+
+  /// The rowing boat, with its bow to the right: one person moves the front oar, two move both.
+  void _rowBoat(Canvas c, _Float? f, bool both, [Paint? p]) {
+    final im = art.spr['boat_hull']!;
+    _pic(c, im, im.width * _oarK, im.height * _oarK, .5, .5, p);
+    for (final (i, (x, y, px, py)) in _oars.indexed) {
+      final on = f == null || i == 0 && !both ? 0.0 : f.rowing, oar = art.spr['oar$i']!, ph = f?.row ?? 0;
+      c.save();
+      c.translate((px - 144) * _oarK, (py - 96.5) * _oarK);
+      c.rotate(math.sin(ph) * .5 * on); // forward, then back through the water
+      c.scale(1, 1 - math.max(0, -math.cos(ph)) * .26 * on); // out of the water on the way forward
+      c.translate((x - px) * _oarK, (y - py) * _oarK);
+      _pic(c, oar, oar.width * _oarK, oar.height * _oarK, 0, 0, p);
+      c.restore();
     }
   }
 
@@ -156,7 +203,7 @@ extension _SeaPictures on IslandGame {
     if (b.kind == DropKind.boat) {
       c.rotate(f.a + wob);
       c.scale(1, f.flip);
-      _pic(c, im, len, h, .5, .5, p);
+      _rowBoat(c, f, b.riders.length > 1, p);
     } else {
       c.rotate(wob);
       c.scale(f.flip, 1);

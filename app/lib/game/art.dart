@@ -15,7 +15,7 @@ class Art {
   late Map<String, ui.Image> things; // around loot spots, in villages and in cabins (a cabin's furniture: 0 closed, 1 opened)
   late ui.FragmentProgram water, light;
 
-  static final names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'axe', 'pick', 'sword', 'spear', 'bench', 'chest', 'pot', 'smelter', 'spike_trap', 'wall', 'rock_wall', 'metal_wall', 'gate', 'steak', 'boat', 'sloop', 'galleon', 'cactus', 'pistol', 'rifle', 'scorpion', 'salamander', 'vulture',
+  static final names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'axe', 'pick', 'sword', 'spear', 'bench', 'chest', 'pot', 'smelter', 'spike_trap', 'wall', 'rock_wall', 'metal_wall', 'gate', 'steak', 'boat', 'boat_hull', 'oar0', 'oar1', 'sloop', 'galleon', 'cactus', 'pistol', 'rifle', 'scorpion', 'salamander', 'vulture',
     for (final n in ['alien', 'spitter', 'brute', 'charger', 'villager', 'wolf', 'boar', 'rabbit', 'penguin', 'survivor', 'alpha_wolf', 'bear', 'mammoth', 'golem', 'imp', 'mage', 'zealot']) ...['${n}_front', '${n}_side', '${n}_back'],
   ];
   bool _loaded = false;

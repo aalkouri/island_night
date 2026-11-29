@@ -262,7 +262,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final pad = MediaQuery.paddingOf(context), size = MediaQuery.sizeOf(context);
+    final pad = MediaQuery.paddingOf(context), size = MediaQuery.sizeOf(context), tall = size.height > size.width;
     return Stack(fit: StackFit.expand, children: [
       Listener(
         behavior: HitTestBehavior.opaque,
@@ -294,10 +294,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       ),
       ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.placing == null ? const SizedBox.shrink() : _placing(h, pad)),
       Positioned(
-        right: pad.right + 144,
-        bottom: pad.bottom + 28,
-        child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => _slots(h, math.max(3, (size.width - pad.horizontal - 222) ~/ 56))),
+        right: pad.right + (tall ? 12 : 144),
+        bottom: pad.bottom + (tall ? 292 : 28),
+        child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => _slots(h, tall)),
       ),
+      Positioned(left: pad.left + 12, bottom: pad.bottom + 16, child: _small('🗺️', () => _openMap(true), size: 52)),
       Positioned(
         right: pad.right + 38,
         bottom: pad.bottom + 150,
@@ -346,8 +347,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         right: pad.right + 12,
         top: pad.top + 8,
         child: Column(children: [
-          _small('🗺️', () => _openMap(true)),
-          const SizedBox(height: 8),
           _small('+', () => g.setZoom(g.userZoom * 1.15)),
           const SizedBox(height: 8),
           _small('−', () => g.setZoom(g.userZoom / 1.15)),
@@ -374,26 +373,29 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     ]);
   }
 
-  /// What you are holding: tap to eat it, drink it or set it down.
-  Widget _slots(Hud h, int across) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-        for (var row = (h.slots.length - 1) ~/ across; row >= 0; row--)
-          Padding(
-            padding: EdgeInsets.only(top: 6, right: row == 0 ? 0 : 66), // (the upper rows make room for ACT)
-            child: Row(mainAxisSize: MainAxisSize.min, children: [for (var i = row * across; i < math.min(h.slots.length, (row + 1) * across); i++) _slot(h.slots[i], i)]),
-          ),
-      ]);
+  /// What you are carrying, empty places too: tap something to eat it, drink it or set it down. Upright: down the right-hand side.
+  Widget _slots(Hud h, bool tall) {
+    final n = math.max(h.slotCap, h.slots.length);
+    Widget line(int from) {
+      final l = [for (var i = from; i < math.min(n, from + 4); i++) _slot(i < h.slots.length ? h.slots[i] : null, i)];
+      return tall ? Column(mainAxisSize: MainAxisSize.min, children: l) : Row(mainAxisSize: MainAxisSize.min, children: l);
+    }
 
-  Widget _slot(DropKind k, int i) => GestureDetector(
-            onTap: () => g.say(g.world.useSlot(g.me, i)),
-            child: Container(
-              width: 50,
-              height: 50,
-              margin: const EdgeInsets.only(left: 6),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99ffffff), width: 2)),
-              child: Text(k.emoji, style: bold.copyWith(fontSize: 24)),
-            ),
-          );
+    final lines = [for (var i = (n - 1) ~/ 4 * 4; i >= 0; i -= 4) line(i)];
+    return tall ? Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: lines) : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: lines);
+  }
+
+  Widget _slot(DropKind? k, int i) => GestureDetector(
+        onTap: k == null ? null : () => g.say(g.world.useSlot(g.me, i)),
+        child: Container(
+          width: 50,
+          height: 50,
+          margin: const EdgeInsets.only(left: 6, top: 6),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: Color(k == null ? 0x59000000 : 0x99000000), borderRadius: BorderRadius.circular(12), border: Border.all(color: Color(k == null ? 0x59ffffff : 0x99ffffff), width: 2)),
+          child: k == null ? null : Text(k.emoji, style: bold.copyWith(fontSize: 24)),
+        ),
+      );
 
   Widget _round(String s, VoidCallback f, {bool on = true, double wide = 56, VoidCallback? hold}) => GestureDetector(
         onTap: f,
@@ -408,8 +410,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       );
 
   Widget _placing(Hud h, EdgeInsets pad) => Positioned(
-        left: pad.left + 12,
-        right: pad.right + 12,
+        left: pad.left + 66,
+        right: pad.right + 66,
         bottom: pad.bottom + 292,
         child: Column(children: [
           Text(h.problem ?? '${h.placing!.name}: press PLACE', textAlign: TextAlign.center, style: bold.copyWith(color: h.problem == null ? const Color(0xffb9f6ca) : const Color(0xffff8a80))),
@@ -421,11 +423,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         ]),
       );
 
-  Widget _small(String s, VoidCallback f) => GestureDetector(
+  Widget _small(String s, VoidCallback f, {double size = 44}) => GestureDetector(
         onTap: f,
         child: Container(
-          width: 44,
-          height: 44,
+          width: size,
+          height: size,
           alignment: Alignment.center,
           decoration: BoxDecoration(color: const Color(0x80000000), borderRadius: BorderRadius.circular(10)),
           child: Text(s, style: bold.copyWith(fontSize: s == 'FPS' ? 12 : 22)),
@@ -437,7 +439,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           Wrap(spacing: 8, runSpacing: 6, children: [
             _chip('${['☀️ Day', '🌇 Dusk', '🌙 Night'][h.phase]} ${h.day} · ${h.secsLeft}s'),
             _chip('🔥 Lv ${h.lvl} · ${h.fuel}/${h.fuelMax}', bar: h.fuel / h.fuelMax),
-            _chip('❤️ ${h.hp.ceil()}/${h.maxHp.round()}', bar: h.hp / h.maxHp, col: const Color(0xff66bb6a)),
             if (h.boat >= 0) _chip('⛵ ${(h.boat * 100).ceil()}%', bar: h.boat, col: const Color(0xff4fc3f7)),
             _chip([
               for (final k in DropKind.values)

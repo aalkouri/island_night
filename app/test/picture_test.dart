@@ -210,7 +210,7 @@ void main() {
     w.mobs.clear();
     g.panel.value = Panel(null, l);
     await shot('menu_trader', l.tx + 40, l.ty, 20);
-    expect(find.text('Pistol'), findsOneWidget);
+    expect(find.text('Makeshift Pistol'), findsOneWidget);
     await tester.tap(find.text('Trade').at(1));
     expect(g.me.gun, Gun.pistol);
     await tester.tap(find.text('✕'));
@@ -225,6 +225,20 @@ void main() {
     g.pressHit(false);
     await tester.tap(find.textContaining('🔫'));
     expect(g.me.gun, isNull);
+    // with a gun in the hand, the pickaxe still comes out to mine
+    g.world.nextWeapon(g.me);
+    expect(g.me.gun, Gun.pistol);
+    final rock = w.res.firstWhere((r) => r.kind == ResKind.rock && r.hp > 0 && r.isl == g.me.isl);
+    g.me
+      ..x = rock.x - 34
+      ..y = rock.y + 6
+      ..hp = g.me.maxHp * .6
+      ..sta = 30;
+    g.setZoom(1.8);
+    g.pressAct(true);
+    await shot('mine_gun', rock.x - 34, rock.y + 6, 20, frames: 10);
+    g.pressAct(false);
+    g.me.gun = null;
     // at sea: one of each boat, a shark, pools
     var x = 0.0, y = 0.0;
     for (var a = 0.0; w.nearestShore(x, y).$2 < 900 || !w.isWater(x, y); a += .1) {
@@ -248,6 +262,27 @@ void main() {
     w.clock = 150;
     await shot('storm', 0, 0, 150, frames: 40, move: false);
     w.sharks.clear();
+    // rowing: one person moves the front oar, two move both
+    final row = w.boats[0];
+    b.riders.clear();
+    g.me
+      ..boat = row
+      ..sta = 30;
+    final zoom = g.userZoom;
+    g.setZoom(1.8);
+    for (final n in [1, 2]) {
+      row.riders
+        ..clear()
+        ..addAll([g.me.id, if (n == 2) 99]);
+      g.stickAt = const Offset(100, 600);
+      g.stickTo = const Offset(200, 600);
+      for (var i = 0; i < 3; i++) {
+        await shot('row$n$i', 0, 0, 20, frames: i == 0 ? 60 : 14, move: false);
+      }
+    }
+    g.stickAt = g.stickTo = null;
+    g.setZoom(zoom);
+    row.riders.clear();
     b.riders.clear();
     g.me.boat = null;
     // fishing

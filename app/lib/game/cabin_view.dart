@@ -385,13 +385,13 @@ extension _CabinPictures on IslandGame {
   void _vendorItems(Canvas c, List<_Item> items, Vendor v, double hw, double hh) {
     if (_onScreen(v.bx, v.by, hw + 60, hh + 60)) {
       items.add(_Item(v.by - (v.sailing ? 4 : 0), (c) {
-        final im = art.spr['boat']!, len = _boatLen[DropKind.boat]!;
+        final len = _boatLen[DropKind.boat]!;
         c.drawOval(Rect.fromCenter(center: Offset(v.bx, v.by + 8), width: len * .95, height: len * .42), Paint()..color = const Color(0x40041a2b));
         c.save();
         c.translate(v.bx, v.by + math.sin(t * 1.6 + v.id) * 1.5);
         c.rotate(v.ba);
         c.scale(1, math.cos(v.ba) < 0 ? -1 : 1);
-        _pic(c, im, len, len * im.height / im.width, .5, .5);
+        _rowBoat(c, _floats[v], false);
         c.restore();
       }));
     }
