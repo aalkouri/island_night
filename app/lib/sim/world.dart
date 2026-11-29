@@ -99,6 +99,8 @@ class Player {
         sta = staMax(levelOf(xp));
   final int id;
   final ClassDef cls;
+  String name = ''; // shown over the head
+  int best = 0; // the most days survived in one run, shown next to the name
   final Input input = Input();
   double x = 0, y = 0, facing = math.pi / 2, sta, staMost, tea = 0, staWait = 0, actWait = 0, hitWait = 0, hp, kx = 0, ky = 0, kt = 9; // k: being knocked back
   final double maxHp;

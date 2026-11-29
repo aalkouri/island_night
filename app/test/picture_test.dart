@@ -14,6 +14,8 @@ import 'package:islandnight/profile.dart';
 import 'package:islandnight/sim/shapes.dart';
 import 'package:islandnight/sim/world.dart';
 import 'package:islandnight/ui.dart';
+import 'package:islandnight/lobby.dart';
+import 'package:islandnight/account.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -422,7 +424,9 @@ void main() {
     var q = await Profile.load();
     expect(q.saved!['day'], 3);
     var plays = 0, goes = 0;
-    await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => RepaintBoundary(key: key, child: ClassPicker(profile: q, onPlay: (_) => plays++, onContinue: () => goes++))));
+    q.rename('  Amy <3 the Brave One');
+    expect([q.name, q.shownName], ['Amy 3 the Br', 'Amy 3 the Br']);
+    await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => RepaintBoundary(key: key, child: LobbyPage(profile: q, onPlay: (_) => plays++, onContinue: () => goes++))));
     await snap('picker_saved');
     await tester.tap(find.textContaining('Continue:'));
     expect(goes, 1);
@@ -456,29 +460,40 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     final p = await Profile.load()..gems = 60, key = GlobalKey();
-    ClassDef? played;
-    await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => RepaintBoundary(key: key, child: ClassPicker(profile: p, onPlay: (c) => played = c))));
+    var done = 0;
+    final played = classById('miner');
+    await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => RepaintBoundary(key: key, child: ClassPicker(profile: p, onDone: () => done++))));
     await tester.runAsync(() async {
       for (final c in classes) {
         await precacheImage(AssetImage('assets/sprites/cls_${c.id}_front.webp'), key.currentContext!);
       }
     });
-    await tester.tap(find.text('⛏️ Miner'));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.takeException(), isNull);
-    final dir = Platform.environment['SHOTS'];
-    if (dir != null) {
+    Future<void> snap(String n) async {
+      final dir = Platform.environment['SHOTS'];
+      if (dir == null) return;
       await tester.runAsync(() async {
         final im = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
         final b = await im.toByteData(format: ui.ImageByteFormat.png);
-        File('$dir/picker.png').writeAsBytesSync(b!.buffer.asUint8List());
+        File('$dir/$n.png').writeAsBytesSync(b!.buffer.asUint8List());
       });
     }
-    await tester.tap(find.text('Unlock for 💎 50'));
+
+    await snap('picker_tiers');
+    await tester.dragUntilVisible(find.text('⛏️ Miner'), find.byType(Scrollable).last, const Offset(0, -150));
     await tester.pump();
-    expect(p.gems, 10);
-    await tester.tap(find.text('PLAY'));
-    expect(played!.id, 'miner');
+    await tester.tap(find.text('⛏️ Miner'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+    await snap('picker');
+    await tester.tap(find.text('Buy'));
+    await tester.pump();
+    expect([p.gems, p.last, done], [10, 'miner', 1]);
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -700));
+    await tester.pump();
+    await tester.tap(find.textContaining('🔒 120 💎').first, warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('Buy'), findsNothing); // not enough diamonds
     final g = IslandGame(code: 'ABCD', cls: played, profile: p);
     g.me.gems['kills'] = 3;
     g.me.xp = 100;
@@ -487,5 +502,90 @@ void main() {
     final q = await Profile.load();
     expect([q.gems, q.xp['miner'], q.last, q.owns(classById('miner')), q.owns(classById('legend'))], [13, 100, 'miner', true, false]);
     expect(IslandGame(code: 'ABCD', cls: played, profile: q).me.staMost, greaterThan(200));
+  });
+  testWidgets('signing in by emailed code: progress goes to the account, and comes back', (tester) async {
+    SharedPreferences.setMockInitialValues({'profile': '{"gems":70,"owned":["miner"],"xp":{"miner":50},"last":"miner","best":4}'});
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final calls = <String>[], real = Account.post;
+    Map<String, dynamic>? stored;
+    var auth = true;
+    Account.post = (path, b) async {
+      calls.add(path);
+      if (path.endsWith('start')) return {'ok': true};
+      if (path.endsWith('verify')) return b['code'] == '123456' ? {'ok': true, 'email': 'a@b.co', 'token': 'tok'} : {'ok': false, 'err': 'Wrong code.'};
+      if (path.endsWith('app/profile')) {
+        if (!auth) return {'ok': false, 'err': 'auth'};
+        if (b['put'] != null) stored = (b['put'] as Map).cast<String, dynamic>();
+        return {'ok': true, 'app': stored, 'inf': false};
+      }
+      return {'ok': true};
+    };
+    addTearDown(() => Account.post = real);
+    final p = await Profile.load(), key = GlobalKey();
+    Future<void> snap(String n) async {
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
+      final dir = Platform.environment['SHOTS'];
+      if (dir == null) return;
+      await tester.runAsync(() async {
+        for (final a in ['bg', 'panel', 'field', 'play', 'classbtn', 'moon', 'diamond']) {
+          await precacheImage(a == 'panel' ? const ExactAssetImage('assets/ui/panel.webp', scale: 2) : a == 'field' ? const ExactAssetImage('assets/ui/field.webp', scale: 3.5) : a == 'classbtn' ? const ExactAssetImage('assets/ui/classbtn.webp', scale: 3) : AssetImage('assets/ui/$a.webp') as ImageProvider, key.currentContext!);
+        }
+      });
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(() async {
+        final im = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
+        final b = await im.toByteData(format: ui.ImageByteFormat.png);
+        File('$dir/$n.png').writeAsBytesSync(b!.buffer.asUint8List());
+      });
+    }
+
+    await tester.pumpWidget(WidgetsApp(
+      color: const Color(0xff000000),
+      builder: (_, _) => RepaintBoundary(key: key, child: ListenableBuilder(listenable: p, builder: (_, _) => p.signedIn || p.guest ? LobbyPage(profile: p, onPlay: (_) {}) : LoginPage(profile: p))),
+    ));
+    await snap('login');
+    await tester.tap(find.text('EMAIL ME A CODE'));
+    await tester.pump();
+    expect(find.text('Enter your email address.'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('email')), 'a@b.co');
+    await tester.tap(find.text('EMAIL ME A CODE'));
+    await tester.pump();
+    await tester.pump();
+    await tester.enterText(find.byKey(const ValueKey('code')), '999999');
+    await tester.tap(find.text('VERIFY & PLAY'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Wrong code.'), findsOneWidget);
+    await snap('login_code');
+    await tester.enterText(find.byKey(const ValueKey('code')), '123456');
+    await tester.tap(find.text('VERIFY & PLAY'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump();
+    }
+    expect([p.signedIn, p.gems, p.owns(classById('miner')), stored!['gems']], [true, 70, true, 70]); // the guest's progress came along
+    await tester.enterText(find.byType(Field), 'Amelia');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await snap('lobby');
+    expect(p.name, 'Amelia');
+    await tester.pump(const Duration(seconds: 4)); // sent a moment later
+    expect(stored!['name'], 'Amelia');
+    p.signOut();
+    await tester.pump();
+    expect([p.gems, p.signedIn, find.byType(LoginPage).evaluate().length], [0, false, 1]);
+    await tester.tap(find.text('Play without an account'));
+    await tester.pump();
+    expect(find.byType(LobbyPage), findsOneWidget);
+    stored!['gems'] = 500; // played on another phone meanwhile
+    stored!['at'] = DateTime.now().millisecondsSinceEpoch + 9999999;
+    await p.signIn('a@b.co', 'tok');
+    expect([p.gems, p.name, p.best], [500, 'Amelia', 4]);
+    final g = IslandGame(code: 'ABCD', profile: p);
+    expect([g.me.name, g.me.best], ['Amelia', 4]);
+    auth = false;
+    await p.sync();
+    expect([p.signedIn, p.message], [false, 'Your session expired. Please sign in again.']);
   });
 }

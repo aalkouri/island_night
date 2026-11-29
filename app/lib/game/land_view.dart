@@ -278,6 +278,6 @@ extension _Ground on IslandGame {
     }
   }
 
-  TextPainter _label(String s, double size) =>
-      _labels['$size$s'] ??= TextPainter(textDirection: TextDirection.ltr, text: TextSpan(text: s, style: TextStyle(color: const Color(0xffffffff), fontSize: size, fontWeight: FontWeight.w800, shadows: const [Shadow(blurRadius: 3), Shadow(blurRadius: 3)])))..layout();
+  TextPainter _label(String s, double size, [Color col = const Color(0xffffffff)]) =>
+      _labels['$size$s${col.toARGB32()}'] ??= TextPainter(textDirection: TextDirection.ltr, text: TextSpan(text: s, style: TextStyle(color: col, fontSize: size, fontWeight: FontWeight.w800, shadows: const [Shadow(blurRadius: 3), Shadow(blurRadius: 3)])))..layout();
 }

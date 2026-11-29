@@ -105,6 +105,7 @@ class IslandGame extends Game {
       : world = World(code ?? _newCode()),
         art = art ?? Art() {
     me = world.addPlayer(cls, profile?.xp[(cls ?? classes.first).id] ?? 0);
+    _introduce();
   }
 
   /// Goes on with a saved game. Throws if the save cannot be read.
@@ -113,12 +114,20 @@ class IslandGame extends Game {
         art = art ?? Art() {
     world.restore(m['world'] as Map<String, dynamic>);
     me = world.players.first;
+    _introduce();
     me.xp = math.max(me.xp, profile?.xp[me.cls.id] ?? 0);
     me.staMost = staMax(levelOf(me.xp));
     _banked = me.gems.values.fold(0, (a, b) => a + b);
     for (final s in m['seen'] as List) {
       explored.cells.add(((s as List)[0] as int, s[1] as int));
     }
+  }
+
+  void _introduce() {
+    final p = profile;
+    if (p == null) return;
+    me.name = p.shownName;
+    me.best = p.best;
   }
 
   static String _newCode() {
@@ -1002,6 +1011,14 @@ class IslandGame extends Game {
       final f = _clamp(p.hp / p.maxHp, 0, 1), y = w.y - 50;
       c.drawRRect(RRect.fromLTRBR(w.x - 23, y, w.x + 23, y + 8, const Radius.circular(4)), back);
       if (f > 0) c.drawRRect(RRect.fromLTRBR(w.x - 21.5, y + 1.5, w.x - 21.5 + 43 * f, y + 6.5, const Radius.circular(2.5)), full..color = Color(f < .25 ? 0xffff5252 : 0xff66bb6a));
+      if (p.name.isNotEmpty) {
+        final n = _label(p.name, 13), x0 = w.x - n.width / 2, ny = y - n.height - 2;
+        n.paint(c, Offset(x0, ny));
+        if (p.best > 0) {
+          final b = _label('${p.best}', 13, const Color(0xff4fc3f7)); // the longest run
+          b.paint(c, Offset(x0 - 4 - b.width, ny));
+        }
+      }
       if (p != me || p.sta >= p.staMost * .99 && !p.tired) continue;
       final g = _clamp(p.sta / p.staMost, 0, 1), x = w.x + 40, top = w.y - 36;
       c.drawRRect(RRect.fromLTRBR(x, top, x + 7, top + 44, const Radius.circular(3.5)), back);

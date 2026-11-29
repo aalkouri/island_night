@@ -52,6 +52,11 @@ function claimLegacy(email, pid) {
 }
 const ownedOf = p => GC.DEFAULT_OWNED.concat(p ? p.owned : []);
 const view = p => ({ save: p && p.save ? { at: p.save.at, n: p.save.n, bytes: p.save.bytes, gz: p.save.gz } : null, abil: p && p.abil ? Object.keys(p.abil) : [], d: p ? p.d : 0, owned: ownedOf(p), last: p && ownedOf(p).includes(p.last) ? p.last : 'forester', n: p ? p.n : 0, bn: p ? p.bn || 0 : 0, xp: p && p.xp ? p.xp : {} });
+const cleanApp = m => {   // what a phone sends, cut down to what it should hold
+  const n = (v, max) => Math.max(0, Math.min(max, Math.floor(+v || 0))), xp = {}; if (!m || typeof m !== 'object') return null;
+  for (const c of GC.LIST) { const v = n(m.xp && m.xp[c.id], 1e7); if (v) xp[c.id] = v; }
+  return { gems: n(m.gems, 1e7), owned: GC.LIST.map(c => c.id).filter(i => Array.isArray(m.owned) && m.owned.includes(i)), xp, last: GC.BY[m.last] ? m.last : 'forester', best: n(m.best, 1e5), name: String(m.name || '').replace(/[^\w \-]/g, '').slice(0, 12), at: n(m.at, Date.now() + 864e5) };
+};
 const send = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 function award(pl, amount, why) {
   if (!pl.prof) return;
@@ -114,6 +119,12 @@ async function api(q, s, u) {
       auth.deleteSessions(e); return json(s, 200, { ok: true });
     }
     case '/api/profile': { const e = auth.sessionEmail(b.token); return json(s, 200, e ? { ok: true, profile: view(acct(e, true)) } : { ok: false, err: 'auth' }); }
+    case '/api/app/profile': {   // the phone app's own progress (separate from the website's): read it, or with "put" replace it by a newer one
+      const e = auth.sessionEmail(b.token); if (!e) return json(s, 200, { ok: false, err: 'auth' });
+      const p = acct(e, true), a = p && b.put ? cleanApp(b.put) : null;
+      if (a && a.at > (p.app ? p.app.at : 0)) { p.app = a; dirty = true; }
+      return json(s, 200, { ok: !!p, app: p && p.app || null, inf: INFINITE.has(e) });
+    }
     case '/api/buy': {
       const e = auth.sessionEmail(b.token); if (!e) return json(s, 200, { ok: false, err: 'auth' });
       const c = GC.BY[b.cls]; if (!c || c.price <= 0) return json(s, 200, { ok: false, err: 'unknown class' });

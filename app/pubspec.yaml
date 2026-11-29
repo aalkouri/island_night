@@ -20,6 +20,7 @@ dev_dependencies:
 flutter:
   assets:
     - assets/sprites/
+    - assets/ui/
   shaders:
     - shaders/water.frag
     - shaders/light.frag

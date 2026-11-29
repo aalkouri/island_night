@@ -7,8 +7,8 @@ import 'game/art.dart';
 import 'game/island_game.dart';
 import 'game/map_view.dart';
 import 'game/sound.dart';
+import 'lobby.dart';
 import 'menus.dart';
-import 'picker.dart';
 import 'profile.dart';
 import 'sim/world.dart';
 import 'ui.dart';
@@ -30,13 +30,17 @@ class _IslandNightAppState extends State<IslandNightApp> {
   final Art _art = Art();
   final Sound _sound = Sound();
   Profile? _profile;
-  IslandGame? _game; // none: choosing a class
+  IslandGame? _game; // none: on the title screen
+  String _lastRun = '';
 
   @override
   void initState() {
     super.initState();
     _sound.load();
-    Profile.load().then((p) => setState(() => _profile = p));
+    Profile.load().then((p) {
+      setState(() => _profile = p);
+      p.sync();
+    });
   }
 
   void _continue(Profile p) {
@@ -50,6 +54,14 @@ class _IslandNightAppState extends State<IslandNightApp> {
     setState(() => _game = g);
   }
 
+  void _leave(IslandGame g) {
+    final d = g.world.night, n = g.me.gems.values.fold(0, (a, b) => a + b);
+    setState(() {
+      _lastRun = g.world.over ? 'Last run: $d day${d == 1 ? '' : 's'} survived  ·  +$n 💎' : '';
+      _game = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) => WidgetsApp(
         title: 'Island Night',
@@ -59,9 +71,14 @@ class _IslandNightAppState extends State<IslandNightApp> {
           final p = _profile, g = _game;
           if (p == null) return const ColoredBox(color: Color(0xff0d2a40));
           if (g == null) {
-            return ClassPicker(profile: p, onPlay: (c) => setState(() => _game = IslandGame(art: _art, sound: _sound, cls: c, profile: p)), onContinue: () => _continue(p));
+            return ListenableBuilder(
+              listenable: p,
+              builder: (_, _) => p.signedIn || p.guest
+                  ? LobbyPage(key: ValueKey(p.email), profile: p, lastRun: _lastRun, onPlay: (c) => setState(() => _game = IslandGame(art: _art, sound: _sound, cls: c, profile: p)), onContinue: () => _continue(p))
+                  : LoginPage(profile: p),
+            );
           }
-          return GameScreen(key: ObjectKey(g), game: g, onLeave: () => setState(() => _game = null));
+          return GameScreen(key: ObjectKey(g), game: g, onLeave: () => _leave(g));
         },
       );
 }
