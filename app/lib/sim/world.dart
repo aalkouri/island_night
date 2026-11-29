@@ -2,6 +2,7 @@
 // Ported from class Room in server.js: walking and running, gathering, campfires, day and night, fighting (creatures.dart), crafting and
 // building (craft.dart), the outer islands and their traders (places.dart), cabins, villages and the travelling vendor, boats and fish (sea.dart),
 // guns and abilities (abilities.dart), saving (save.dart).
+import 'dart:convert';
 import 'dart:math' as math;
 import 'shapes.dart';
 part 'abilities.dart';
@@ -9,6 +10,7 @@ part 'cabins.dart';
 part 'classes.dart';
 part 'craft.dart';
 part 'creatures.dart';
+part 'net.dart';
 part 'places.dart';
 part 'save.dart';
 part 'sea.dart';
@@ -16,6 +18,7 @@ part 'villages.dart';
 
 const double daySec = 90, duskSec = 30, nightSec = 60, cycleSec = daySec + duskSec + nightSec;
 const int bagMax = 99, fireMax = 20, dropMax = 160;
+const double reviveSec = 10;
 const double goldChance = 0.01;
 
 /// Stamina (STA in server.js).
@@ -106,6 +109,13 @@ class Player {
   final int id;
   final ClassDef cls;
   String name = ''; // shown over the head
+  String uid = ''; // whose account (the host's own player: empty)
+  bool remote = false; // on the host: plays on another phone, which says where it walks:
+  (double, double)? goal;
+  int since = 1; // the day it came into this game
+  int warps = 0, knocks = 0; // how often the rules themselves have moved it
+  double warpX = 0, warpY = 0, _wx = 0, _wy = 0;
+  double revive = 0, _revAt = -9; // down: how long a friend has been helping it up
   bool inf = false; // a test account: the bag is always full
   int best = 0; // the most days survived in one run, shown next to the name
   final Input input = Input();
@@ -149,6 +159,7 @@ class MobHitEv extends Ev { MobHitEv(this.mob); final Mob mob; }
 class DeadEv extends Ev { DeadEv(this.mob); final Mob mob; }
 class HurtEv extends Ev { HurtEv(this.player); final int player; }
 class DownEv extends Ev { DownEv(this.player); final int player; }
+class ReviveEv extends Ev { ReviveEv(this.player); final int player; }
 class GrowlEv extends Ev { GrowlEv(this.x, this.y); final double x, y; }
 class ChargerEv extends Ev { ChargerEv(this.mob); final Mob mob; }
 class RaidEv extends Ev { RaidEv(this.isl); final int isl; }
@@ -232,6 +243,9 @@ class World {
   final Map<int, int> _chargerNight = {}, _raidNight = {}; // by island
   Set<int> _active = {}; // islands with a player close enough to need their animals
   final Set<int> _stocked = {};
+  final Map<String, Map<String, dynamic>> away = {}; // those who have played here and left, by account
+  bool mirror = false; // a guest's world: the host runs the rules
+  final Map<Res, int> _resIds = {};
   bool over = false; // everyone is down: the run has ended
   double time = 0;
 
@@ -372,6 +386,7 @@ class World {
     _stepBattle(dt);
     for (final p in players) {
       _stepPlayer(p, dt);
+      if (p.down && time - p._revAt > .2) p.revive = math.max(0, p.revive - dt);
       if (!p.inf) continue;
       for (final k in const [DropKind.wood, DropKind.stone, DropKind.food, DropKind.scrap, DropKind.meat, DropKind.gold, DropKind.pelt, DropKind.apelt]) {
         p.bag[k] = 999;
@@ -384,12 +399,26 @@ class World {
     _stepCabins(dt);
     _stepDrops(dt);
     _stepMobs(dt);
+    for (final p in players) {
+      if (!p.remote || p.boat != null || p.x == p._wx && p.y == p._wy) continue;
+      _warp(p); // something other than walking has moved it
+    }
     if (players.isEmpty || players.any((p) => !p.down)) return;
     over = true;
     for (final p in players) {
-      final pay = runPayout(night - 1);
+      final pay = runPayout(night - p.since);
       if (pay > 0) _award(p, pay, 'days');
     }
+  }
+
+  void _warp(Player p) {
+    p
+      ..warps += 1
+      ..warpX = p.x
+      ..warpY = p.y
+      .._wx = p.x
+      .._wy = p.y
+      ..goal = null;
   }
 
   void _award(Player p, int n, String why) {
@@ -440,76 +469,16 @@ class World {
     final bf = p.buffs;
     if (bf.regen > 0) p.hp = math.min(p.maxHp, p.hp + 2 * dt);
     if (bf.regen2 > 0) p.hp = math.min(p.maxHp, p.hp + 5 * dt);
-    var dx = inp.dx, dy = inp.dy;
-    final m = hypot(dx, dy);
-    if (m > 1) {
-      dx /= m;
-      dy /= m;
-    }
-    p.tea = math.max(0, p.tea - dt);
-    var spd = p.cls.spd * (p.tea > 0 ? 1.25 : 1) * (bf.haste > 0 ? 2 : 1) * (bf.strong ? 1.4 : 1);
-    final run = m > 0.1 && !p.tired ? inp.run.clamp(0.0, 1.0) : 0.0;
-    if (run > 0 && p.sta > 0) {
-      p.sta = math.max(0, p.sta - Sta.drain * run * dt);
-      p.staWait = Sta.delay;
-      spd *= (1 + (Sta.sprint - 1) * run) * (p.gear.contains('bt') ? 1 + .25 * run : 1);
-      if (p.sta <= 0) {
-        p.tired = true;
-        p.staWait = Sta.tiredDelay;
-      }
-    } else {
-      _rest(p, dt);
-    }
-    if (p.kt < _stun) {
-      p.kt += dt;
-      final u = 1 - math.min(1, p.kt / _stun), v = _knock / _stun * u * u;
-      p.x += p.kx * v * dt;
-      p.y += p.ky * v * dt; // knocked back: no steering until it wears off
-    } else {
-      p.x += dx * spd * dt;
-      p.y += dy * spd * dt;
-    }
-    if (m > 0.1) p.facing = math.atan2(dy, dx);
-    if (inp.aiming) {
-      p.facing = inp.aim;
-    } else if (p._toFire && p._dragDir != null) {
-      p.facing = p._dragDir!;
-    }
-    final (outX, outY) = _outOfStructs(p.x, p.y, 14);
-    p.x = outX;
-    p.y = outY;
-    for (final r in resNear(p.x, p.y)) {
-      // trunks and boulders are obstacles
-      if (r.hp <= 0 || r.kind.radius == 0) continue;
-      final d = hypot(p.x - r.x, p.y - r.y), min = r.kind.radius + 14;
-      if (d < min && d > 0.01) {
-        p.x = r.x + (p.x - r.x) / d * min;
-        p.y = r.y + (p.y - r.y) / d * min;
-      }
-    }
-    for (final l in lava) {
-      if (l.isl != p.isl || hypot(p.x - l.x, p.y - l.y) >= l.r - 6) continue;
-      hurt(p, 15 * dt, quiet: true);
-      if (time - p._burnT > 2) {
-        p._burnT = time;
-        events.add(HurtEv(p.id));
-        events.add(ToastEv('🔥 Lava! Get out!', p.id));
-      }
-      if (p.down) return;
-    }
-    // stay on land: only boats go on water
-    if (p.isl < 0 || !inIsland(islands[p.isl], p.x, p.y, 30)) {
-      p.isl = landAt(p.x, p.y);
-      if (p.isl < 0) {
-        final (lx, ly) = landPoint(p.x, p.y);
-        p.x = lx;
-        p.y = ly;
-        p.isl = landAt(p.x, p.y, 0);
-      }
-    }
+    _walk(p, dt);
+    if (p.down) return;
     final edge = inp.act && !p._actBefore;
     p._actBefore = inp.act;
-    if (inp.act) _act(p, edge);
+    final hurtOne = downNear(p);
+    if (hurtOne != null && inp.act) {
+      if (hypot(inp.dx, inp.dy) < .1) _helpUp(p, hurtOne, dt);
+    } else if (inp.act) {
+      _act(p, edge);
+    }
     if (p.gun != null) {
       _stepAim(p, dt);
     } else if (inp.hit && p.hitWait <= 0 && p.fishing == null) {
@@ -527,9 +496,122 @@ class World {
     }
   }
 
+  /// A friend who is down within reach.
+  Player? downNear(Player p) {
+    Player? best;
+    var bd = 64.0;
+    for (final q in players) {
+      final d = hypot(q.x - p.x, q.y - p.y);
+      if (q == p || !q.down || d >= bd) continue;
+      bd = d;
+      best = q;
+    }
+    return best;
+  }
+
+  void _helpUp(Player p, Player q, double dt) {
+    q._revAt = time;
+    p.facing = math.atan2(q.y - p.y, q.x - p.x);
+    if ((q.revive += dt) < reviveSec) return;
+    q
+      ..revive = 0
+      ..down = false
+      ..hp = q.maxHp * .5;
+    events.add(ReviveEv(q.id));
+  }
+
+  /// One step on foot. (In a guest's world only your own player walks; the rest of the rules are the host's.)
+  void _walk(Player p, double dt) {
+    final inp = p.input, bf = p.buffs, g = p.goal;
+    var dx = inp.dx, dy = inp.dy;
+    final m = hypot(dx, dy);
+    if (m > 1) {
+      dx /= m;
+      dy /= m;
+    }
+    if (!mirror) p.tea = math.max(0, p.tea - dt);
+    var spd = p.cls.spd * (p.tea > 0 ? 1.25 : 1) * (bf.haste > 0 ? 2 : 1) * (bf.strong ? 1.4 : 1);
+    final run = m > 0.1 && !p.tired ? inp.run.clamp(0.0, 1.0) : 0.0;
+    if (run > 0 && p.sta > 0) {
+      if (!mirror) {
+        p.sta = math.max(0, p.sta - Sta.drain * run * dt);
+        p.staWait = Sta.delay;
+      }
+      spd *= (1 + (Sta.sprint - 1) * run) * (p.gear.contains('bt') ? 1 + .25 * run : 1);
+      if (p.sta <= 0 && !mirror) {
+        p.tired = true;
+        p.staWait = Sta.tiredDelay;
+      }
+    } else if (!mirror) {
+      _rest(p, dt);
+    }
+    if (p.remote) {
+      if (g != null) {
+        final k = hypot(g.$1 - p.x, g.$2 - p.y) > 260 ? 1.0 : math.min(1.0, dt * 16);
+        p.x += (g.$1 - p.x) * k;
+        p.y += (g.$2 - p.y) * k;
+      }
+      p.kt += dt;
+    } else if (p.kt < _stun) {
+      p.kt += dt;
+      final u = 1 - math.min(1, p.kt / _stun), v = _knock / _stun * u * u;
+      p.x += p.kx * v * dt;
+      p.y += p.ky * v * dt; // knocked back: no steering until it wears off
+    } else {
+      p.x += dx * spd * dt;
+      p.y += dy * spd * dt;
+    }
+    if (m > 0.1) p.facing = math.atan2(dy, dx);
+    if (inp.aiming) {
+      p.facing = inp.aim;
+    } else if (p._toFire && p._dragDir != null) {
+      p.facing = p._dragDir!;
+    }
+    if (!p.remote) {
+      final (outX, outY) = _outOfStructs(p.x, p.y, 14);
+      p.x = outX;
+      p.y = outY;
+    }
+    for (final r in p.remote ? const <Res>[] : resNear(p.x, p.y)) {
+      // trunks and boulders are obstacles
+      if (r.hp <= 0 || r.kind.radius == 0) continue;
+      final d = hypot(p.x - r.x, p.y - r.y), min = r.kind.radius + 14;
+      if (d < min && d > 0.01) {
+        p.x = r.x + (p.x - r.x) / d * min;
+        p.y = r.y + (p.y - r.y) / d * min;
+      }
+    }
+    for (final l in mirror ? const <Lava>[] : lava) {
+      if (l.isl != p.isl || hypot(p.x - l.x, p.y - l.y) >= l.r - 6) continue;
+      hurt(p, 15 * dt, quiet: true);
+      if (time - p._burnT > 2) {
+        p._burnT = time;
+        events.add(HurtEv(p.id));
+        events.add(ToastEv('🔥 Lava! Get out!', p.id));
+      }
+      if (p.down) return;
+    }
+    // stay on land: only boats go on water
+    if (p.isl < 0 || !inIsland(islands[p.isl], p.x, p.y, 30)) {
+      p.isl = landAt(p.x, p.y);
+      if (p.isl < 0 && p.remote) {
+        p.isl = landAt(p.x, p.y, -60); // (its own phone keeps it ashore)
+      } else if (p.isl < 0) {
+        final (lx, ly) = landPoint(p.x, p.y);
+        p.x = lx;
+        p.y = ly;
+        p.isl = landAt(p.x, p.y, 0);
+      }
+    }
+    p
+      .._wx = p.x
+      .._wy = p.y;
+  }
+
   /// What ACT would do right now, for the button's label.
   String actLabel(Player p) {
     if (p.boat != null) return p.gear.contains('rod') && _poolNear(p) != null ? 'FISH' : 'GET OUT';
+    if (downNear(p) != null) return 'REVIVE';
     final boat = _boatNear(p);
     if (boat != null) return boat.riders.length < boat.def.riders ? 'BOARD' : 'FULL';
     if (_chestNear(p) != null) return 'OPEN';

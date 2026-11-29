@@ -1815,7 +1815,85 @@ try { for (const o of JSON.parse(fs.readFileSync(ROOMS_FILE, 'utf8'))) rooms.set
 setInterval(saveRooms, 5000);   // compact (~1 MB), written in the background; shutdown saves again synchronously
 const code = () => { let c; do { c = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join(''); } while (rooms.has(c)); return c; };
 
-const wss = new WebSocketServer({ server: srv, maxPayload: 1024 });
+// ---------- the phone app's co-op: one phone runs the game, this only passes messages between the phones of a room ----------
+// Host -> here: "n|text" goes to guest n (0: to all). Guest -> here: text, which reaches the host as "n|text". Messages to or from this code itself start with "!".
+const COOP = { max: 4, rooms: 300, grace: +process.env.COOP_GRACE || 60000, v: 1 };
+const coopRooms = new Map();
+const coopWss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024, perMessageDeflate: { threshold: 400, concurrencyLimit: 4 } });
+const ctl = (ws, o) => { if (ws && ws.readyState === 1) ws.send('!' + JSON.stringify(o)); };
+function coopClose(r, why) { coopRooms.delete(r.code); clearTimeout(r.timer); for (const g of r.guests.values()) { ctl(g.ws, { t: 'end', m: why }); g.ws.close(); } r.guests.clear(); if (r.host) r.host.close(); }
+coopWss.on('connection', ws => {
+  let r = null, n = 0, cnt = 0, at = Date.now(); ws.alive = true;
+  const late = setTimeout(() => { if (!r) ws.close(); }, 10000);
+  const fail = m => { ctl(ws, { t: 'err', m }); ws.close(); };
+  ws.on('pong', () => { ws.alive = true; });
+  ws.on('message', (raw, bin) => {
+    if (bin) return;
+    if (Date.now() - at > 1000) { at = Date.now(); cnt = 0; }
+    if (++cnt > (r && !n ? 400 : 120)) return;
+    const t = raw.toString();
+    if (!r) {
+      let m; try { m = JSON.parse(t[0] === '!' ? t.slice(1) : t); } catch { return; }
+      if (!m || m.v !== COOP.v) return fail('Please update the game.');
+      const email = auth.sessionEmail(m.token); if (!email) return fail('auth');
+      const uid = crypto.createHash('sha256').update('coop:' + email).digest('hex').slice(0, 16);
+      const rc = String(m.code || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+      if (m.t === 'host') {
+        const old = coopRooms.get(rc);
+        if (old && m.secret && old.secret === m.secret) {   // the host's phone was cut off and is back
+          const was = old.host; old.host = null; if (was && was !== ws) was.terminate();
+          clearTimeout(old.timer); old.host = ws; r = old;
+          return ctl(ws, { t: 'room', code: r.code, secret: r.secret, back: [...r.guests.keys()] });
+        }
+        if (m.secret && rc && !m.fresh) return fail('The room has closed.');
+        if (coopRooms.size >= COOP.rooms) return fail('The server is full. Try again later.');
+        let c; do { c = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join(''); } while (coopRooms.has(c));
+        r = { code: c, secret: crypto.randomBytes(16).toString('hex'), host: ws, uid, guests: new Map(), next: 1, timer: null };
+        coopRooms.set(c, r);
+        ctl(ws, { t: 'room', code: c, secret: r.secret });
+      } else if (m.t === 'join') {
+        if (!auth.allow('coop:' + email, 30, 60000)) return fail('Too many tries. Wait a minute.');
+        const q = coopRooms.get(rc);
+        if (!q) return fail('There is no game with that code.');
+        if (!q.host) return fail('The host is away. Try again in a moment.');
+        if (q.uid === uid) return fail('That is your own game. Friends join with their own accounts.');
+        for (const [k, g] of q.guests) if (g.uid === uid) { q.guests.delete(k); g.ws.close(); ctl(q.host, { t: 'left', n: k }); }   // the same account again: the new connection takes over
+        if (q.guests.size >= COOP.max - 1) return fail('The game is full.');
+        r = q; n = q.next++;
+        q.guests.set(n, { ws, uid });
+        ctl(q.host, { t: 'joined', n, uid, inf: INFINITE.has(email) });
+        ctl(ws, { t: 'in', code: q.code });
+      }
+      return;
+    }
+    if (n) { if (r.host && r.host.readyState === 1 && t.length < 8192) r.host.send(n + '|' + t); return; }
+    if (t[0] === '!') { let m; try { m = JSON.parse(t.slice(1)); } catch { return; } if (m.t === 'kick') { const g = r.guests.get(m.n); if (g) { ctl(g.ws, { t: 'end', m: String(m.m || '').slice(0, 100) }); g.ws.close(); } } return; }
+    const i = t.indexOf('|'), to = +t.slice(0, i), body = t.slice(i + 1);
+    if (!to) { for (const g of r.guests.values()) if (g.ws.readyState === 1) g.ws.send(body); return; }
+    const g = r.guests.get(to);
+    if (g && g.ws.readyState === 1 && g.ws.bufferedAmount < 1 << 20) g.ws.send(body);
+    else if (g && g.ws.bufferedAmount >= 1 << 20) g.ws.terminate();   // too far behind: they come back with everything fresh
+  });
+  ws.on('close', () => {
+    clearTimeout(late);
+    if (!r) return;
+    if (n) { const g = r.guests.get(n); if (g && g.ws === ws) { r.guests.delete(n); ctl(r.host, { t: 'left', n }); } return; }
+    if (r.host !== ws || coopRooms.get(r.code) !== r) return;
+    r.host = null;
+    const room = r;
+    for (const g of room.guests.values()) ctl(g.ws, { t: 'wait' });
+    room.timer = setTimeout(() => { if (!room.host) coopClose(room, 'The host has left the game.'); }, COOP.grace);
+  });
+  ws.on('close', code => { if (code === 1000 && r && !n && coopRooms.get(r.code) === r && !r.host) coopClose(r, 'The host has left the game.'); });   // a proper goodbye
+  ws.on('error', () => { });
+});
+setInterval(() => { for (const ws of coopWss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); } }, 20000).unref();
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+srv.on('upgrade', (q, sock, head) => {
+  const to = String(q.url).split('?')[0] === '/coop' ? coopWss : wss;
+  to.handleUpgrade(q, sock, head, ws => to.emit('connection', ws, q));
+});
 wss.on('connection', ws => {
   let room = null, me = null;
   ws.on('message', raw => {

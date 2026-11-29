@@ -47,7 +47,7 @@ class StationMenu extends StatelessWidget {
       if (have.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: IconText(have, style: bold.copyWith(fontSize: 14))),
       ...rows,
       if (apart != null) _Dismantle(() {
-        g.done(w.dismantle(me, apart), 'levelup');
+        g.order('dismantle', [apart.id], (r) => g.done(r, 'levelup'));
         _close();
       }),
     ]);
@@ -103,9 +103,10 @@ class StationMenu extends StatelessWidget {
             ]),
             button: Btn('Trade', () {
               if (!w.canAfford(me, o)) return g.say((ok: false, msg: "You can't afford that yet."));
-              final r = w.trade(me, l, o);
-              g.done(r, 'cook');
-              if (r.ok && o.id == 'ability') _close();
+              g.order('trade', [l.id, o.id], (r) {
+                g.done(r, 'cook');
+                if (r.ok && o.id == 'ability') _close();
+              });
             }, on: w.canAfford(me, o)),
           ),
       ];
@@ -117,16 +118,16 @@ class StationMenu extends StatelessWidget {
             name: '${s.items[k] ?? 0} in the chest',
             about: 'You carry ${me.bag[k]}',
             button: Row(mainAxisSize: MainAxisSize.min, children: [
-              Btn('+10', () => w.deposit(me, s, k, 10), on: me.bag[k]! > 0),
+              Btn('+10', () => g.order('deposit', [s.id, k.index, 10]), on: me.bag[k]! > 0),
               const SizedBox(width: 6),
-              Btn('All', () => w.deposit(me, s, k, bagMax), on: me.bag[k]! > 0),
+              Btn('All', () => g.order('deposit', [s.id, k.index, bagMax]), on: me.bag[k]! > 0),
             ]),
           ),
         Text('Crafting, cooking and smelting use what is in here by themselves.', style: bold.copyWith(fontSize: 12, color: const Color(0xb3ffffff))),
       ];
 
   List<Widget> _pot(Struct s) => [
-        for (final e in foods.entries) MenuRow(emoji: e.key.emoji, name: e.key.title, about: '${e.key == DropKind.juice || e.key == DropKind.tea ? 'Drink' : 'Meal'} · ${e.key.about}', extra: _cost(e.value), button: Btn('Cook', () => g.say(w.cook(me, s, e.key)), on: w.canPay(me, e.value))),
+        for (final e in foods.entries) MenuRow(emoji: e.key.emoji, name: e.key.title, about: '${e.key == DropKind.juice || e.key == DropKind.tea ? 'Drink' : 'Meal'} · ${e.key.about}', extra: _cost(e.value), button: Btn('Cook', () => g.order('cook', [s.id, e.key.index], g.say), on: w.canPay(me, e.value))),
         Text('Dishes pop out in front of the pot. Walk over one to take it, then tap it in your slots.', style: bold.copyWith(fontSize: 12, color: const Color(0xb3ffffff))),
       ];
 
@@ -137,9 +138,9 @@ class StationMenu extends StatelessWidget {
           about: s.queue == 0 ? 'Takes ${smeltSec.round()} seconds.' : 'Smelting: ${s.queue} to go (${(smeltSec - s.progress).ceil()} s for this one)',
           extra: _cost(const {DropKind.stone: smeltCost}),
           button: Row(mainAxisSize: MainAxisSize.min, children: [
-            Btn('1', () => g.say(w.smelt(me, s, 1)), on: s.queue < smeltQueue && w.pool(me, DropKind.stone) >= smeltCost),
+            Btn('1', () => g.order('smelt', [s.id, 1], g.say), on: s.queue < smeltQueue && w.pool(me, DropKind.stone) >= smeltCost),
             const SizedBox(width: 6),
-            Btn('Fill', () => g.say(w.smelt(me, s, smeltQueue)), on: s.queue < smeltQueue && w.pool(me, DropKind.stone) >= smeltCost),
+            Btn('Fill', () => g.order('smelt', [s.id, smeltQueue], g.say), on: s.queue < smeltQueue && w.pool(me, DropKind.stone) >= smeltCost),
           ]),
         ),
       ];

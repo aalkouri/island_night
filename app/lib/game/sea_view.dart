@@ -294,7 +294,8 @@ extension _SeaPictures on IslandGame {
     c.translate(f.x, f.y + bob);
     c.rotate(lean);
     _boatPic(c, b.kind, f.view, f.flip, p: p, f: f, both: riders.length > 1, riders: riders.length, draw: (i, feet) {
-      final w = _who[riders[i].id]!;
+      final w = _who[riders[i].id];
+      if (w == null) return;
       w.seat = Offset(f.x + feet.dx - w.x, f.y + bob + feet.dy - 10 - w.y); // where they are seen, from where they are
       c.save();
       c.translate(feet.dx - w.x, feet.dy - 10 - w.y);

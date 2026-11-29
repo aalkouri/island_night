@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flame/game.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'coop.dart';
 import 'fishing.dart';
 import 'game/art.dart';
 import 'game/island_game.dart';
@@ -62,6 +63,30 @@ class _IslandNightAppState extends State<IslandNightApp> with WidgetsBindingObse
     });
   }
 
+  /// A game that friends can join: a new one, or the saved one (no class).
+  void _host(Profile p, ClassDef? c) {
+    if (c == null) {
+      _continue(p);
+    } else {
+      setState(() => _game = IslandGame(art: _art, sound: _sound, cls: c, profile: p));
+      _crackle();
+    }
+    _game?.openRoom();
+  }
+
+  /// Joins a friend's game. Gives what went wrong.
+  Future<String> _join(Profile p, ClassDef c, String code) async {
+    final q = CoopGuest(code, p.token, name: p.shownName, cls: c, xp: p.xp, best: p.best), why = await q.join();
+    if (why.isNotEmpty) return why;
+    if (!mounted || _game != null) {
+      q.leave();
+      return '';
+    }
+    setState(() => _game = IslandGame.guest(q, art: _art, sound: _sound, profile: p));
+    _crackle();
+    return '';
+  }
+
   void _continue(Profile p) {
     IslandGame? g;
     try {
@@ -75,6 +100,7 @@ class _IslandNightAppState extends State<IslandNightApp> with WidgetsBindingObse
   }
 
   void _leave(IslandGame g) {
+    g.part();
     final d = g.world.night - 1, n = g.me.gems.values.fold(0, (a, b) => a + b);
     setState(() {
       _lastRun = g.world.over ? 'Last run: $d day${d == 1 ? '' : 's'} survived  ·  +$n 💎' : '';
@@ -107,7 +133,7 @@ class _IslandNightAppState extends State<IslandNightApp> with WidgetsBindingObse
             return TitleScreens(profile: p, lastRun: _lastRun, at: _at, onAt: (a) => _at = a, onPlay: (c) {
               setState(() => _game = IslandGame(art: _art, sound: _sound, cls: c, profile: p));
               _crackle();
-            }, onContinue: () => _continue(p));
+            }, onContinue: () => _continue(p), onHost: (c) => _host(p, c), onJoin: (c, code) => _join(p, c, code));
           }
           return GameScreen(key: ObjectKey(g), game: g, onLeave: () => _leave(g));
         },
@@ -138,11 +164,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     g.hint.addListener(_onHint);
   }
 
-  /// A page of the guide stops the game while it is read.
+  /// A page of the guide stops the game while it is read (not when playing together).
   void _onHint() {
     _letGo();
     if (g.hint.value != null) {
-      g.pauseEngine();
+      if (!g.shared) g.pauseEngine();
     } else if (!_menu) {
       g.resumeEngine();
     }
@@ -183,10 +209,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     });
   }
 
-  /// The menu stops the game while it is open.
+  /// The menu stops the game while it is open (not when playing together).
   void _openMenu(bool on) {
     _letGo();
-    on ? g.pauseEngine() : g.resumeEngine();
+    on && !g.shared ? g.pauseEngine() : g.resumeEngine();
     setState(() {
       _menu = on;
       _help = _multi = false;
@@ -197,18 +223,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Widget _pause() => Sheet(title: 'Menu', onClose: () => _openMenu(false), children: [
         Btn('Resume', () => _openMenu(false), pad: const EdgeInsets.symmetric(vertical: 12)),
         const SizedBox(height: 10),
-        if (g.profile != null) ...[
+        if (g.profile != null && g.guest == null) ...[
           Btn('💾 Save game', () {
             g.save();
             setState(() => _saved = g.world.over ? 'This run is over.' : 'Saved. Continue it from the first screen.');
           }, on: !g.world.over, pad: const EdgeInsets.symmetric(vertical: 12)),
           Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_saved.isEmpty ? 'The game also saves by itself. A new game replaces the saved one, and a lost run is not kept.' : _saved, textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, fontWeight: FontWeight.w500))),
         ],
-        Btn('👥 Make this game multiplayer', () => setState(() => _multi = !_multi), pad: const EdgeInsets.symmetric(vertical: 12)),
-        Padding(
-          padding: EdgeInsets.symmetric(vertical: _multi ? 8 : 5),
-          child: _multi ? Text('Coming soon: friends will be able to join this game.', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, fontWeight: FontWeight.w500)) : null,
-        ),
+        ..._together(),
+        const SizedBox(height: 10),
         if (g.profile case final p?) ...[
           Btn(p.hints == null ? '📖 Show the guide again' : '📖 Turn the guide off', () => setState(() => p.guide(p.hints == null)), pad: const EdgeInsets.symmetric(vertical: 12)),
           const SizedBox(height: 10),
@@ -230,12 +253,42 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                 style: bold.copyWith(fontSize: 13, height: 1.5, fontWeight: FontWeight.w500)),
           ),
         const SizedBox(height: 10),
-        Btn(g.profile == null ? 'Leave' : 'Save and leave', () {
+        Btn(g.profile == null || g.guest != null ? 'Leave' : 'Save and leave', () {
           g.save();
           g.resumeEngine();
           widget.onLeave?.call();
         }, red: true, pad: const EdgeInsets.symmetric(vertical: 12)),
       ]);
+
+  /// Playing with friends: who is here, the code for them to join, or the button that lets them.
+  List<Widget> _together() {
+    final h = g.host, on = h != null && !h.closed, code = g.guest?.code ?? h?.code ?? '';
+    Widget line(String s, [double size = 13, Color? col]) => Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(s, textAlign: TextAlign.center, style: bold.copyWith(fontSize: size, fontWeight: size > 14 ? FontWeight.w800 : FontWeight.w500, color: col)));
+    if (g.guest == null && !on) {
+      return [
+        Btn('👥 Make this game multiplayer', () {
+          if (g.profile?.signedIn ?? false) {
+            g.openRoom();
+            _openMenu(false); // the code comes up in the game
+          } else {
+            setState(() => _multi = true);
+          }
+        }, pad: const EdgeInsets.symmetric(vertical: 12)),
+        if (_multi) line('Sign in first: save and leave, then choose Multiplayer. After that, host your saved game.'),
+      ];
+    }
+    return [
+      ValueListenableBuilder(
+        valueListenable: g.hud,
+        builder: (_, _, _) => Column(children: [
+          if (code.isNotEmpty) line('Room code: $code', 20, gold) else line('Opening a room...'),
+          if (code.isNotEmpty && on) line('Friends choose Multiplayer, type this code and join.'),
+          line([for (final p in g.world.players) '${p.down ? '💀' : p.cls.emoji} ${p.name}'].join('   '), 14),
+        ]),
+      ),
+      if (on) Btn('Stop multiplayer', () => setState(g.closeRoom), red: true, pad: const EdgeInsets.symmetric(vertical: 12)),
+    ];
+  }
 
   void _endAim(PointerEvent e) {
     if (e.pointer != _aimer) return;
@@ -386,9 +439,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             builder: (_, h, _) => h.gun.isEmpty || h.placing != null || h.boatSlot >= 0
                 ? const SizedBox.shrink()
                 : _round(h.reloading ? '⟳' : h.gun, () {
-                    g.world.nextWeapon(g.me);
+                    g.order('weapon', const []);
                     g.sound?.play('pickup');
-                  }, on: !h.reloading, wide: 78, hold: () => g.world.reload(g.me), red: h.noAmmo, fill: h.loaded)),
+                  }, on: !h.reloading, wide: 78, hold: () => g.order('reload', const []), red: h.noAmmo, fill: h.loaded)),
       ),
       Positioned(
         right: pad.right + 116,
@@ -436,6 +489,19 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                 }),
       ),
       if (_map) MapView(world: g.world, me: g.me, explored: g.explored, onClose: () => _openMap(false)),
+      ValueListenableBuilder(
+        valueListenable: g.ended,
+        builder: (_, s, _) => s.isEmpty
+            ? const SizedBox.shrink()
+            : Sheet(title: 'Multiplayer', onClose: () {}, children: [
+                Text('$s Your diamonds and levels are kept.', style: bold),
+                const SizedBox(height: 14),
+                Btn('Back to the title screen', () {
+                  g.bank();
+                  widget.onLeave?.call();
+                }, pad: const EdgeInsets.symmetric(vertical: 12)),
+              ]),
+      ),
       ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.over == null ? const SizedBox.shrink() : GameOver(g: g, onLeave: widget.onLeave)),
     ]);
   }
@@ -512,6 +578,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             ].join('   ')),
             _chip('${h.cls} Lv ${h.level} · ${h.xp}${h.gems.isEmpty ? '' : '   💎 ${h.gems.values.reduce((a, b) => a + b)}'}'),
             if (h.buffs.isNotEmpty) _chip(h.buffs),
+            if (h.room.isNotEmpty) _chip(h.room),
           ]),
           if (_debug) Padding(padding: const EdgeInsets.only(top: 6), child: _chip('${h.fps} FPS · slowest frame ${h.slowest} ms')),
         ]),

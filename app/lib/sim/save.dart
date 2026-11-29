@@ -29,15 +29,52 @@ extension Saving on World {
         'raid': {for (final e in _raidNight.entries) '${e.key}': e.value},
         'vend': _vendNight,
         'vendType': _lastVendor,
-        'players': [
-          for (final p in players)
-            {
-              'id': p.id, 'cls': p.cls.id, 'x': _round1(p.x), 'y': _round1(p.y), 'facing': p.facing, 'hp': _round1(p.hp), 'sta': _round1(p.sta), 'tea': _round1(p.tea), 'xp': p.xp, 'kills': p.kills, 'down': p.down,
-              'gear': [...p.gear], 'slots': [for (final k in p.slots) k.name], 'gems': p.gems, 'gun': p.gun?.name, 'ability': p.ability, 'cd': _round1(p.abilityCd),
-              'bag': {for (final e in p.bag.entries) if (e.value > 0) e.key.name: e.value}, 'mag': {for (final e in p.mag.entries) e.key.name: e.value},
-            }
-        ],
+        'players': [for (final p in players) if (p.uid.isEmpty) _playerJson(p)],
+        'away': {...away, for (final p in players) if (p.uid.isNotEmpty) p.uid: _playerJson(p)},
       };
+
+  Map<String, dynamic> _playerJson(Player p) => {
+        'id': p.id, 'since': p.since, 'cls': p.cls.id, 'x': _round1(p.x), 'y': _round1(p.y), 'facing': p.facing, 'hp': _round1(p.hp), 'sta': _round1(p.sta), 'tea': _round1(p.tea), 'xp': p.xp, 'kills': p.kills, 'down': p.down,
+        'gear': [...p.gear], 'slots': [for (final k in p.slots) k.name], 'gems': {...p.gems}, 'gun': p.gun?.name, 'ability': p.ability, 'cd': _round1(p.abilityCd),
+        'bag': {for (final e in p.bag.entries) if (e.value > 0) e.key.name: e.value}, 'mag': {for (final e in p.mag.entries) e.key.name: e.value},
+      };
+
+  Player _playerFrom(Map<String, dynamic> q, {int? id}) {
+    final p = Player(id ?? _nextId++, classById(q['cls'] as String), q['xp'] as int);
+    p
+      ..x = _d(q['x'])
+      ..y = _d(q['y'])
+      ..facing = _d(q['facing'])
+      ..hp = math.min(_d(q['hp']), p.maxHp)
+      ..sta = math.min(_d(q['sta']), p.staMost)
+      ..tea = _d(q['tea'])
+      ..kills = q['kills'] as int
+      ..down = q['down'] as bool
+      ..ability = q['ability'] as bool
+      ..abilityCd = _d(q['cd'])
+      ..gun = _named(Gun.values, q['gun']);
+    p.gear.addAll((q['gear'] as List).cast<String>());
+    for (final n in q['slots'] as List) {
+      final k = _named(DropKind.values, n);
+      if (k == DropKind.foot) {
+        p.bag[k!] = 1; // older saves kept the rabbit's foot in a slot
+      } else if (k != null) {
+        p.slots.add(k);
+      }
+    }
+    p.gems.addAll((q['gems'] as Map).cast<String, int>());
+    (q['bag'] as Map).forEach((n, v) {
+      final k = _named(DropKind.values, n);
+      if (k != null) p.bag[k] = v as int;
+    });
+    (q['mag'] as Map).forEach((n, v) {
+      final g = _named(Gun.values, n);
+      if (g != null) p.mag[g] = v as int;
+    });
+    p.isl = landAt(p.x, p.y, 0);
+    p.since = q['since'] as int? ?? 1;
+    return p;
+  }
 
   /// Makes this fresh world (of the same code) the saved one. Throws if the save makes no sense.
   void restore(Map<String, dynamic> m) {
@@ -122,41 +159,11 @@ extension Saving on World {
     _lastVendor = m['vendType'] as int? ?? 0;
     final ids = <int, int>{};
     for (final q in (m['players'] as List).cast<Map<String, dynamic>>()) {
-      final p = Player(_nextId++, classById(q['cls'] as String), q['xp'] as int);
+      final p = _playerFrom(q);
       ids[q['id'] as int] = p.id;
-      p
-        ..x = _d(q['x'])
-        ..y = _d(q['y'])
-        ..facing = _d(q['facing'])
-        ..hp = math.min(_d(q['hp']), p.maxHp)
-        ..sta = math.min(_d(q['sta']), p.staMost)
-        ..tea = _d(q['tea'])
-        ..kills = q['kills'] as int
-        ..down = q['down'] as bool
-        ..ability = q['ability'] as bool
-        ..abilityCd = _d(q['cd'])
-        ..gun = _named(Gun.values, q['gun']);
-      p.gear.addAll((q['gear'] as List).cast<String>());
-      for (final n in q['slots'] as List) {
-        final k = _named(DropKind.values, n);
-        if (k == DropKind.foot) {
-          p.bag[k!] = 1; // older saves kept the rabbit's foot in a slot
-        } else if (k != null) {
-          p.slots.add(k);
-        }
-      }
-      p.gems.addAll((q['gems'] as Map).cast<String, int>());
-      (q['bag'] as Map).forEach((n, v) {
-        final k = _named(DropKind.values, n);
-        if (k != null) p.bag[k] = v as int;
-      });
-      (q['mag'] as Map).forEach((n, v) {
-        final g = _named(Gun.values, n);
-        if (g != null) p.mag[g] = v as int;
-      });
-      p.isl = landAt(p.x, p.y, 0);
       players.add(p);
     }
+    (m['away'] as Map? ?? const {}).forEach((k, v) => away[k as String] = (v as Map).cast<String, dynamic>());
     for (final b in boats) {
       final r = [for (final id in b.riders) if (ids[id] != null) ids[id]!];
       b.riders

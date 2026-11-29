@@ -521,7 +521,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('👥 Make this game multiplayer'));
     await tester.pump();
-    expect(find.textContaining('friends will be able to join'), findsOneWidget);
+    expect(find.textContaining('Sign in first'), findsOneWidget);
     await tester.tap(find.text('🎮 Controls'));
     await snap('menu_pause');
     expect(g.paused, isTrue);

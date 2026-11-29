@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import '../sim/shapes.dart';
 import '../sim/world.dart';
+import '../coop.dart';
 import '../guide.dart';
 import '../profile.dart';
 import '../quests.dart';
@@ -41,6 +42,7 @@ class Hud {
   String? problem; // why it cannot go here
   Map<String, int> gems = const {};
   String cls = '', xp = '', buffs = '', banner = '';
+  String room = ''; // playing together: the code, and how many there are
   bool noAmmo = false, armed = false; // armed: a gun in hand
   double loaded = 0; // how far the gun is reloaded
   int boatSlot = -1; // the boat about to be put in the water
@@ -136,6 +138,52 @@ class IslandGame extends Game {
     }
   }
 
+  /// Plays along in someone else's game.
+  IslandGame.guest(CoopGuest c, {this.sound, Art? art, this.profile, this.artReady})
+      : world = c.world,
+        art = art ?? Art() {
+    guest = c;
+    me = c.me;
+    _introduce();
+    _banked = me.gems.values.fold(0, (a, b) => a + b);
+  }
+
+  // ---- playing together ----
+  CoopGuest? guest; // someone else's phone runs the rules
+  CoopHost? host;
+  final ValueNotifier<String> ended = ValueNotifier(''); // why someone else's game is over for you
+  bool get shared => guest != null || (host?.shared ?? false); // the game cannot be stopped then
+  final Set<int> _meeting = {};
+
+  /// Lets friends join this game.
+  void openRoom([Connect? connect]) {
+    final p = profile;
+    if (guest != null || p == null || !p.signedIn || !(host?.closed ?? true)) return;
+    notice('Opening a room...', 8);
+    host = CoopHost(world, me, p.token, connect: connect, say: (s) => notice(s, 6), onChange: () {
+      if (shared && paused) resumeEngine();
+    })
+      ..start();
+  }
+
+  void closeRoom() {
+    host?.close();
+    host = null;
+  }
+
+  /// The end of playing together, when you leave.
+  void part() {
+    closeRoom();
+    guest?.leave();
+  }
+
+  /// Something you want to do. In someone else's game the host does it.
+  void order(String what, List<dynamic> args, [void Function(Result)? then]) {
+    if (guest case final c?) return c.order(what, args, then);
+    final r = world.order(me, what, args);
+    then?.call(r);
+  }
+
   void _introduce() {
     final p = profile;
     if (p == null) return;
@@ -180,7 +228,7 @@ class IslandGame extends Game {
 
   void craft(Recipe r) {
     if (r.build == null) {
-      done(world.craft(me, r), 'levelup');
+      order('craft', [r.id, 0], (q) => done(q, 'levelup'));
       return;
     }
     boatSlot = -1;
@@ -209,9 +257,11 @@ class IslandGame extends Game {
       boatSlot = boatSlot == i ? -1 : i;
       return;
     }
-    final k = me.slots[i], r = world.useSlot(me, i);
-    if (r.ok) boatSlot = -1;
-    done(r, k == DropKind.campfire ? 'levelup' : k == DropKind.trap || k == DropKind.gas ? '' : 'cook');
+    final k = me.slots[i];
+    order('use', [i, k.index], (r) {
+      if (r.ok) boatSlot = -1;
+      done(r, k == DropKind.campfire ? 'levelup' : k == DropKind.trap || k == DropKind.gas ? '' : 'cook');
+    });
   }
 
   bool get _placingBoat => boatSlot >= 0 && boatSlot < me.slots.length && _boatLen.containsKey(me.slots[boatSlot]);
@@ -224,15 +274,18 @@ class IslandGame extends Game {
 
   void place() {
     if (_placingBoat) {
-      final b = world.useSlot(me, boatSlot);
-      if (b.ok) boatSlot = -1;
-      return done(b, 'levelup');
+      order('use', [boatSlot, me.slots[boatSlot].index], (b) {
+        if (b.ok) boatSlot = -1;
+        done(b, 'levelup');
+      });
+      return;
     }
     final r = placing;
     if (r == null) return;
-    final res = world.craft(me, r, rot);
-    say(res);
-    if (res.ok && (r.build!.station || !world.canPay(me, r.cost))) placing = null; // walls keep going while you can pay
+    order('craft', [r.id, rot], (res) {
+      say(res);
+      if (res.ok && placing == r && (r.build!.station || !world.canPay(me, r.cost))) placing = null; // walls keep going while you can pay
+    });
   }
 
   void say(Result r) {
@@ -241,18 +294,18 @@ class IslandGame extends Game {
 
   void reeled(bool caught) {
     fishing.value = null;
-    final r = world.fishDone(me, caught);
-    if (r.ok) {
-      final k = me.lastFish;
-      if (k != null) _float(me.x, me.y - 24, '${k.emoji} ${k.title}!', const Color(0xffffe082));
-    }
-    done(r, 'levelup');
+    order('fish', [caught], (r) {
+      if (r.ok) {
+        final k = me.lastFish;
+        if (k != null) _float(me.x, me.y - 24, '${k.emoji} ${k.title}!', const Color(0xffffe082));
+      }
+      done(r, 'levelup');
+    });
   }
 
   void useAbility() {
     if (me.down) return;
-    final r = world.useAbility(me);
-    r.ok ? _float(me.x, me.y - 26, '${me.cls.ability.name}!', const Color(0xffd1b3ff)) : say(r);
+    order('ability', const [], (r) => r.ok ? _float(me.x, me.y - 26, '${me.cls.ability.name}!', const Color(0xffd1b3ff)) : say(r));
   }
 
   /// Puts diamonds and experience earned so far into the profile, so that nothing is lost if the app is closed.
@@ -260,14 +313,14 @@ class IslandGame extends Game {
     final p = profile;
     if (p == null) return;
     final n = me.gems.values.fold(0, (a, b) => a + b);
-    p.add(me.cls.id, n - _banked, me.xp, world.night - 1);
+    p.add(me.cls.id, n - _banked, math.max(me.xp, p.xp[me.cls.id] ?? 0), world.night - me.since);
     _banked = n;
   }
 
   /// Keeps the whole game on this phone, so that it can go on later.
   void save() {
     bank();
-    if (world.over || !ready) return;
+    if (world.over || !ready || guest != null) return; // (only the host keeps a game)
     profile?.saveGame({'day': world.night, 'cls': me.cls.id, 'world': world.save(), 'seen': [for (final (x, y) in explored.cells) [x, y]], 'areas': [for (final (x, y, r) in explored.areas) [x, y, r]]});
   }
 
@@ -398,6 +451,7 @@ class IslandGame extends Game {
   }
 
   void _events() {
+    host?.tell(world.events);
     for (final e in world.events) {
       switch (e) {
         case BlockEv(:final x, :final y):
@@ -498,8 +552,14 @@ class IslandGame extends Game {
             fishing.value = null;
             boatSlot = -1;
             releaseAll();
+          } else if (!world.over) {
+            notice('💀 ${_nameOf(player)} is down! Hold ACT next to them to help them up.', 5);
           }
           if (_who[player] case final w?) _burst(_under, w.x, w.y + 6, 8, 0xd9c79a, 70, .12);
+        case ReviveEv(:final player):
+          if (player == me.id || world.players.length > 1) sound?.play('levelup');
+          if (_who[player] case final w?) _burst(_over, w.x, w.y - 12, 16, 0x9fe8b0, 120, .14);
+          notice(player == me.id ? '💚 You are back on your feet!' : '💚 ${_nameOf(player)} is back up!');
         case GrowlEv(:final x, :final y):
           sound?.play('growl', x - me.x, y - me.y);
         case ChargerEv(:final mob):
@@ -620,6 +680,8 @@ class IslandGame extends Game {
     world.events.clear();
   }
 
+  String _nameOf(int id) => world.players.where((p) => p.id == id).firstOrNull?.name ?? 'A friend';
+
   /// A headline.
   void notice(String s, [double sec = 3]) {
     _notice = s;
@@ -649,11 +711,21 @@ class IslandGame extends Game {
     dt = math.min(dt, .1);
     t += dt;
     _readInput();
+    for (final p in world.players) {
+      if (_who.containsKey(p.id) || !_meeting.add(p.id)) continue; // someone new
+      meet(p).whenComplete(() => _meeting.remove(p.id));
+    }
+    if (_who.length > world.players.length) _who.removeWhere((id, _) => !world.players.any((p) => p.id == id));
+    if (guest case final c?) {
+      c.step(dt);
+      if (c.ended.isNotEmpty && !world.over) ended.value = c.ended;
+    }
     _acc += dt;
     while (_acc >= 1 / 30) {
       _acc -= 1 / 30;
       for (final p in world.players) {
-        final w = _who[p.id]!;
+        final w = _who[p.id];
+        if (w == null) continue;
         w.px = p.x;
         w.py = p.y;
       }
@@ -662,14 +734,17 @@ class IslandGame extends Game {
         v.py = v.m.y;
       }
       _beforeTick();
-      world.tick(1 / 30);
+      guest == null ? world.tick(1 / 30) : guest!.tick(1 / 30);
     }
     _events();
+    host?.step(dt);
     final u = _acc * 30;
     _stepMobViews(dt, u);
     _stepFloats(dt, u);
     for (final p in world.players) {
-      final w = _who[p.id]!, ox = w.x, oy = w.y;
+      final w = _who[p.id];
+      if (w == null) continue;
+      final ox = w.x, oy = w.y;
       w.x = w.px + (p.x - w.px) * u; // between two steps of the rules, so 60 and 120 Hz screens stay smooth
       w.y = w.py + (p.y - w.py) * u;
       if (dt > 0) w.speed += (hypot(w.x - ox, w.y - oy) / dt - w.speed) * math.min(1, dt * 10);
@@ -727,15 +802,21 @@ class IslandGame extends Game {
     if ((_toastT -= dt) < 0) _toast = '';
     _hurt = math.max(0, _hurt - dt);
     if (world.over) {
+      if (guest != null) bank(); // (the last diamonds may still be on their way)
       if (_downT == 0) {
         bank();
-        profile?.dropSave(); // the run is lost
+        if (guest == null) profile?.dropSave(); // the run is lost
       }
       _downT += dt;
     }
     _listen(dt, w);
     if ((_hudT -= dt) <= 0) {
       _hudT = .1;
+      if (guest != null) {
+        for (final s in world.structs) {
+          if (s.kind == StructKind.dish && !explored.areas.any((a) => hypot(a.$1 - s.x, a.$2 - s.y) < 2)) explored.areas.add((s.x, s.y, dishR)); // put up before you came
+        }
+      }
       guide.step(this, .1);
       if (t - _fpsT >= 1) {
         hud.value.fps = (_frames / (t - _fpsT)).round();
@@ -745,12 +826,14 @@ class IslandGame extends Game {
         _fpsT = t;
       }
       final fire = world.fireNear(me.x, me.y, 1500) ?? world.fires.first, gun = me.gun;
+      final lying = act && !me.down && !world.over ? world.downNear(me) : null, help = lying != null && lying.revive > 0 ? lying : null;
       final phEnd = [daySec, daySec + duskSec, cycleSec][world.phase], old = hud.value;
       hud.value = Hud()
         ..fps = old.fps
         ..slowest = old.slowest
         ..act = placing != null || _placingBoat ? 'PLACE' : world.actLabel(me)
-        ..toast = _toast
+        ..toast = help != null ? 'Helping ${help.name} up: ${(help.revive / reviveSec * 100).round()}%' : _toast
+        ..room = guest != null ? '👥 ${guest!.code} · ${world.players.length}/$coopMax' : host == null || host!.closed || host!.code.isEmpty ? '' : '👥 ${host!.code} · ${world.players.length}/$coopMax'
         ..fuel = fire.fuel.ceil()
         ..fuelMax = fuelMax(fire.lvl).round()
         ..lvl = fire.lvl
@@ -774,7 +857,7 @@ class IslandGame extends Game {
           for (final (e, s) in [('🍵', me.tea), ('💚', me.buffs.regen), ('💖', me.buffs.regen2), ('✨', me.buffs.safe), ('⚡', me.buffs.haste), ('🛡️', me.buffs.shield), ('🌀', me.buffs.flurry), ('⚔️', math.max(me.buffs.rage, me.buffs.power)), ('🎯', me.buffs.crit3)])
             if (s > 0) '$e${s.ceil()}s'
         ].join('  ')
-        ..banner = _notice.isNotEmpty ? _notice : world.phase == 2 && fire.fuel <= 0 ? '⚠ The fire is out!' : ''
+        ..banner = (guest?.quiet ?? 0) > 2 ? 'Waiting for the host...' : host != null && !host!.closed && host!.code.isNotEmpty && !host!.open ? 'Reconnecting to your friends...' : me.down && !world.over ? '💀 You are down!  A friend can hold ACT next to you.${me.revive > 0 ? '  ${(me.revive / reviveSec * 100).round()}%' : ''}' : _notice.isNotEmpty ? _notice : world.phase == 2 && fire.fuel <= 0 ? '⚠ The fire is out!' : ''
         ..armed = gun != null
         ..noAmmo = gun != null && me.mag[gun]! + me.bag[gun.ammo]! <= 0
         ..loaded = gun != null && me.reload > 0 ? _clamp(1 - me.reload / gun.reloadSec, 0, 1) : 0
@@ -1059,8 +1142,10 @@ class IslandGame extends Game {
     }
     for (final p in world.players) {
       if (p.boat != null && _floats[p.boat] != null && p.boat!.riders.contains(p.id)) continue; // drawn inside the boat
-      _who[p.id]!.seat = Offset.zero;
-      items.add(_Item(_who[p.id]!.y, (c) => _drawPlayer(c, p)));
+      final w = _who[p.id];
+      if (w == null) continue;
+      w.seat = Offset.zero;
+      items.add(_Item(w.y, (c) => _drawPlayer(c, p)));
     }
     items.sort((a, b) => a.y.compareTo(b.y));
     for (final i in items) {
@@ -1139,7 +1224,9 @@ class IslandGame extends Game {
   }
 
   void _drawPlayer(Canvas c, Player p) {
-    final w = _who[p.id]!, im = art.spr['cls_${p.cls.id}_${w.view}']!, h = 44.0, k = h / im.height, moving = w.speed > 8 && p.boat == null;
+    final w = _who[p.id];
+    if (w == null) return;
+    final im = art.spr['cls_${p.cls.id}_${w.view}']!, h = 44.0, k = h / im.height, moving = w.speed > 8 && p.boat == null;
     if (p.boat == null) _shadowAt(c, w.x, w.y + 8, .8, .5);
     var lift = 0.0, rock = 0.0, sy = 1.0, sx = 1.0;
     if (moving) {
@@ -1214,7 +1301,8 @@ class IslandGame extends Game {
   void _playerBars(Canvas c, double hw, double hh) {
     final back = Paint()..color = const Color(0xb3000000), full = Paint();
     for (final p in world.players) {
-      final w = _who[p.id]!;
+      final w = _who[p.id];
+      if (w == null) continue;
       if (!_onScreen(w.x, w.y, hw, hh)) continue;
       final f = _clamp(p.hp / p.maxHp, 0, 1), px = w.x + w.seat.dx, py = w.y + w.seat.dy, y = py - 50;
       c.drawRRect(RRect.fromLTRBR(px - 23, y, px + 23, y + 8, const Radius.circular(4)), back);
@@ -1271,7 +1359,7 @@ class IslandGame extends Game {
       if (f.fuel > 0 && hypot(f.x - camX, f.y - camY) < 2600 && n < 4) lamp(f.x, f.y, f.ring * 1.25 * (1 + math.sin(t * 13) * .012), 1);
     }
     for (final p in world.players) {
-      lamp(_who[p.id]!.x, _who[p.id]!.y, p.cls.light, 1);
+      if (_who[p.id] case final w?) lamp(w.x, w.y, p.cls.light, 1);
     }
     if (world.vendor case final v?) lamp(_vendorAt(v).dx, _vendorAt(v).dy, 210, 1); // his lantern
     for (final z in world.zones) {

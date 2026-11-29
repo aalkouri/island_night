@@ -225,8 +225,12 @@ extension Battle on World {
         f.slow = 60;
       case 'massrevive':
         for (final q in players) {
-          if (q.down) q.hp = q.maxHp * .5;
+          if (q.down) {
+            q.hp = q.maxHp * .5;
+            events.add(ReviveEv(q.id));
+          }
           q.down = false;
+          q.revive = 0;
           q.hp = math.min(q.maxHp, q.hp + q.maxHp * .3);
         }
       case 'sprint':

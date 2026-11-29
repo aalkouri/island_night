@@ -127,7 +127,7 @@ class PlayBtn extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 4),
             alignment: Alignment.center,
             decoration: const BoxDecoration(image: DecorationImage(image: AssetImage('assets/ui/play.webp'), fit: BoxFit.fill)),
-            child: Text(text, style: bold.copyWith(fontSize: size)),
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: FittedBox(fit: BoxFit.scaleDown, child: Text(text, style: bold.copyWith(fontSize: size)))),
           ),
         ),
       );
@@ -190,10 +190,12 @@ enum TitleAt { front, single, multi }
 
 /// The front page and what its two buttons lead to.
 class TitleScreens extends StatefulWidget {
-  const TitleScreens({super.key, required this.profile, required this.onPlay, this.onContinue, this.lastRun = '', this.at = TitleAt.front, this.onAt});
+  const TitleScreens({super.key, required this.profile, required this.onPlay, this.onContinue, this.onHost, this.onJoin, this.lastRun = '', this.at = TitleAt.front, this.onAt});
   final Profile profile;
   final ValueChanged<ClassDef> onPlay;
   final VoidCallback? onContinue;
+  final ValueChanged<ClassDef?>? onHost;
+  final Future<String> Function(ClassDef, String)? onJoin;
   final String lastRun;
   final TitleAt at; // where to begin
   final ValueChanged<TitleAt>? onAt;
@@ -226,6 +228,8 @@ class _TitleScreensState extends State<TitleScreens> {
               lastRun: widget.lastRun,
               onPlay: widget.onPlay,
               onContinue: widget.onContinue,
+              onHost: widget.onHost,
+              onJoin: widget.onJoin,
               onBack: () => _go(TitleAt.front),
               onSignIn: () => _go(TitleAt.multi),
               onSingle: () => _go(TitleAt.single),
@@ -371,10 +375,12 @@ class _LoginPageState extends State<LoginPage> {
 }
 
 class LobbyPage extends StatefulWidget {
-  const LobbyPage({super.key, required this.profile, required this.onPlay, this.onContinue, this.onBack, this.onSignIn, this.onSingle, this.lastRun = '', this.multi = false});
+  const LobbyPage({super.key, required this.profile, required this.onPlay, this.onContinue, this.onHost, this.onJoin, this.onBack, this.onSignIn, this.onSingle, this.lastRun = '', this.multi = false});
   final Profile profile;
   final ValueChanged<ClassDef> onPlay;
   final VoidCallback? onContinue, onBack, onSignIn, onSingle;
+  final ValueChanged<ClassDef?>? onHost; // a game friends can join: a new one, or the saved one (no class)
+  final Future<String> Function(ClassDef, String)? onJoin; // gives what went wrong
   final String lastRun;
   final bool multi;
 
@@ -384,6 +390,8 @@ class LobbyPage extends StatefulWidget {
 
 class _LobbyPageState extends State<LobbyPage> {
   late final _name = TextEditingController(text: widget.profile.name);
+  final _code = TextEditingController();
+  bool _busy = false;
   late String _shown = widget.profile.name;
   bool _picking = false, _sure = false, _deleting = false;
   late bool _quests = widget.profile.newQuests(); // they pop up once a day
@@ -401,6 +409,7 @@ class _LobbyPageState extends State<LobbyPage> {
   void dispose() {
     p.removeListener(_changed);
     _name.dispose();
+    _code.dispose();
     super.dispose();
   }
 
@@ -417,7 +426,27 @@ class _LobbyPageState extends State<LobbyPage> {
   void _play() {
     _keepName();
     p.pick(_c);
-    widget.onPlay(_c);
+    widget.multi && widget.onHost != null ? widget.onHost!(_c) : widget.onPlay(_c);
+  }
+
+  Future<void> _join() async {
+    if (_busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _keepName();
+    p.pick(_c);
+    final code = _code.text.trim().toUpperCase();
+    if (code.length != 4) return setState(() => _err = "Type the 4 letters of your friend's room code.");
+    setState(() {
+      _busy = true;
+      _err = '';
+    });
+    final why = await widget.onJoin!(_c, code);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _err = why;
+    });
+    if (why == 'Please sign in again.') p.signOut('Your session expired. Please sign in again.');
   }
 
   String _about(Map<String, dynamic> s) {
@@ -465,7 +494,7 @@ class _LobbyPageState extends State<LobbyPage> {
     return TitlePage(aside: GestureDetector(onTap: () => setState(() => _quests = true), child: QuestBox(profile: p)), children: [
       Text(widget.multi ? 'Multiplayer' : 'Single player', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 19)),
       const SizedBox(height: 4),
-      _note(widget.multi ? 'Playing together is coming soon. For now you play on your own.' : 'Gather wood, keep the fire alive, survive the alien nights.'),
+      _note(widget.multi ? 'Up to 4 friends in one game. Join with a code, or host a game yourself.' : 'Gather wood, keep the fire alive, survive the alien nights.'),
       const SizedBox(height: 12),
       Field(text: _name, hint: 'Your name', max: 12, only: RegExp(r'[\w \-]'), autofill: const [], onDone: _keepName),
       _gap,
@@ -495,15 +524,25 @@ class _LobbyPageState extends State<LobbyPage> {
       if (p.best > 0) Text('🏆 Best: ${p.best} day${p.best == 1 ? '' : 's'}', style: bold.copyWith(color: const Color(0xff4fc3f7))),
       if (widget.lastRun.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(widget.lastRun, textAlign: TextAlign.center, style: bold.copyWith(color: const Color(0xffffe082)))),
       _gap,
+      if (widget.multi && widget.onJoin != null) ...[
+        Field(key: const ValueKey('room'), text: _code, hint: 'CODE', max: 4, big: true, only: RegExp(r'[a-zA-Z]'), autofill: const [], onDone: _join),
+        const SizedBox(height: 6),
+        PlayBtn(_busy ? '...' : 'JOIN', _busy ? null : _join, width: 180, size: 19),
+        const SizedBox(height: 6),
+        if (_err.isNotEmpty) Text(_err, textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, color: const Color(0xffff8a80))),
+        _note(_busy ? 'Joining...' : 'or host a game for your friends:', 13),
+        const SizedBox(height: 6),
+      ],
       if (s != null && go != null) ...[
-        Btn('Continue: ${_about(s)}', () {
+        Btn('${widget.multi ? 'Host saved game' : 'Continue'}: ${_about(s)}', () {
+          if (_busy) return;
           _keepName();
-          go();
+          widget.multi && widget.onHost != null ? widget.onHost!(null) : go();
         }, size: 16),
         _gap,
       ],
-      PlayBtn(s == null || go == null ? 'PLAY' : 'NEW GAME', () => s == null || go == null ? _play() : setState(() => _sure = true), width: 180, size: 20),
-      if (why.isNotEmpty) Text(why, textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, color: const Color(0xffff8a80))),
+      PlayBtn(widget.multi ? 'HOST NEW GAME' : s == null || go == null ? 'PLAY' : 'NEW GAME', _busy ? null : () => s == null || go == null ? _play() : setState(() => _sure = true), width: widget.multi ? 220 : 180, size: widget.multi ? 18 : 20),
+      if (why.isNotEmpty && !(widget.multi && widget.onJoin != null && why == _err)) Text(why, textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, color: const Color(0xffff8a80))),
       const SizedBox(height: 6),
       if (p.signedIn) _note('Signed in as ${p.email}', 11),
       if (widget.multi && widget.onSingle != null)

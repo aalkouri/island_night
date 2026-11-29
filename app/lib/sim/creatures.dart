@@ -364,6 +364,7 @@ extension Creatures on World {
       tgt.kx = kx / kl;
       tgt.ky = ky / kl;
       tgt.kt = 0; // sent flying
+      tgt.knocks++;
       a.cd = 1.3;
       events.add(SlamEv());
     }
