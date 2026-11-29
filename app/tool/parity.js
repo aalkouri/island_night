@@ -3,7 +3,9 @@ const fs = require('fs'), path = require('path'), RC = require('../../public/rec
 const src = fs.readFileSync(path.join(__dirname, '../../server.js'), 'utf8');
 const pick = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error('server.js changed: ' + a); return src.slice(i, j); };
 const code = "const CAMP_CLEAR = RC.camp(RC.FIRE_MAX) + 30, GOLD_P = .01, HP = {};" + 'const R = 3600, WORLD_R = 24000, ISL_GAP = 450;\n' + pick('function seeded(code)', '// outer islands come') + pick('function islandsClash', 'function genIslandsLegacy') + pick('function genIslands(code', '// end-of-run payout') + pick('function genLoot(', '// ---------- cabins in the forest') + pick('function genLava(', '// villages:') + pick('function genVillages(', 'const SLOTS') + pick('const CAB_WALL', '// lava pools:');
-const { seeded, genIslands, islandRes, genLoot, genLava, genVillages, genCabins, cabinSegments } = new Function('RC', code + 'return { seeded, genIslands, islandRes, genLoot, genLava, genVillages, genCabins, cabinSegments };')(RC);
+// Node versions sort with a random comparison in different ways (so may a server and this PC); the app always does it like this
+function shuffled4(rnd) { const a = [0, 1, 2, 3]; for (let s = 1; s < 4; s++) { let l = 0, r = s; const v = a[s]; while (l < r) { const m = l + ((r - l) >> 1); if (rnd() - .5 < 0) r = m; else l = m + 1; } a.splice(s, 1); a.splice(l, 0, v); } return a; }
+const { seeded, genIslands, islandRes, genLoot, genLava, genVillages, genCabins, cabinSegments } = new Function('RC', code.replace('[0, 1, 2, 3].sort(() => rnd() - .5)', 'shuffled4(rnd)') + shuffled4 + 'return { seeded, genIslands, islandRes, genLoot, genLava, genVillages, genCabins, cabinSegments };')(RC);
 const out = { codes: {}, camp: [], fuel: [], snow: [], biome: [] };
 for (const c of ['ABCD', 'WXYZ', 'QRST', 'MNPL', 'ZZZZ', 'HGFE']) { const r = seeded(c + '#1'); out.codes[c] = { rnd: Array.from({ length: 50 }, r), isl: genIslands(c).map(i => [i.x, i.y, i.r, i.b, i.s || 0]) }; }
 out.places = {};

@@ -83,7 +83,7 @@ class Cabin {
   }
 }
 
-/// Sorts four numbers the way the browser does when the comparison is a coin toss (so that the same code gives the same doors).
+/// Four numbers in a random order: an insertion sort that tosses a coin for every comparison (as Node 26 does with the website's code).
 List<int> _shuffled4(double Function() rnd) {
   final a = [0, 1, 2, 3];
   bool less() => rnd() - .5 < 0;
