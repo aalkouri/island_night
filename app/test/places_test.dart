@@ -1,0 +1,289 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:islandnight/sim/shapes.dart';
+import 'package:islandnight/sim/world.dart';
+
+void run(World w, double sec) {
+  for (var i = 0; i < (sec * 30).round(); i++) {
+    w.tick(1 / 30);
+  }
+}
+
+(World, Player) start([String code = 'ABCD']) {
+  final w = World(code), p = w.addPlayer();
+  w.clock = 20;
+  return (w, p);
+}
+
+void put(Player p, double x, double y, [int isl = 0]) => p
+  ..x = x
+  ..y = y
+  ..isl = isl;
+
+/// A spot just outside (or inside) the middle of a door.
+(double, double) at(Struct g, double out) => (g.x + (g.side == 1 ? out : g.side == 3 ? -out : 0), g.y + (g.side == 2 ? out : g.side == 0 ? -out : 0));
+
+void main() {
+  test('cabins: nothing grows in them, walls stop you, ACT opens the door', () {
+    final (w, p) = start();
+    expect(w.cabins.where((c) => c.isl == 0).length, greaterThan(2));
+    for (final c in w.cabins) {
+      expect(w.res.any((r) => r.isl == c.isl && c.inside(r.x, r.y, 100)), isFalse);
+      expect(w.loot.where((l) => l.cab == c.id && l.kind == 'chest'), isNotEmpty);
+    }
+    final c = w.cabins.first, g = c.gates.first;
+    final (x, y) = at(g, 40);
+    put(p, x, y);
+    void walkIn() {
+      final (ix, iy) = at(g, -60);
+      final d = hypot(ix - p.x, iy - p.y);
+      p.input.dx = (ix - p.x) / d;
+      p.input.dy = (iy - p.y) / d;
+      run(w, 1.2);
+      p.input.dx = p.input.dy = 0;
+    }
+
+    walkIn();
+    expect(c.inside(p.x, p.y, -15), isFalse);
+    put(p, x, y);
+    p.input.act = true;
+    run(w, .1);
+    p.input.act = false;
+    expect(g.open, isTrue);
+    walkIn();
+    expect(c.inside(p.x, p.y, -15), isTrue);
+    expect(w.fires.length, 1);
+    expect(w.problem(p, recipes.firstWhere((r) => r.id == 'bench')), isNotNull); // no building in here
+  });
+  test('cabin furniture can be opened', () {
+    final (w, p) = start();
+    final l = w.loot.firstWhere((l) => l.cab > 0 && l.kind != 'chest');
+    put(p, l.cx + 20, l.cy);
+    p.input.act = true;
+    run(w, .1);
+    expect(l.open, isTrue);
+    expect(p.bag[DropKind.scrap], greaterThan(1));
+  });
+  test('shut in a cabin: they come round to the door, smash it, and it is mended by morning', () {
+    final (w, p) = start();
+    final c = w.cabins.firstWhere((c) => c.isl == 0), g = c.gates.first;
+    put(p, c.x, c.y);
+    final l = w.loot.firstWhere((l) => l.cab == c.id);
+    put(p, l.cx, l.cy + 30); // (a spot that is certainly free)
+    w.clock = 121;
+    w.fuel = 0;
+    final (sx, sy) = switch (g.side) { 0 => (c.x, c.y + c.h / 2 + 260), 2 => (c.x, c.y - c.h / 2 - 260), 1 => (c.x - c.w / 2 - 260, c.y), _ => (c.x + c.w / 2 + 260, c.y) };
+    final a = Mob(5000, MobKind.alien, sx, sy, 1e6, speed: 120, dmg: 30, reach: 28);
+    w.mobs
+      ..clear()
+      ..add(a);
+    var t = 0.0;
+    while (!c.gates.any((g) => g.broken) && t < 60) {
+      run(w, .25);
+      w.mobs.removeWhere((m) => m != a);
+      expect(c.gates.every((g) => g.broken || g.hp > 0), isTrue);
+      t += .25;
+    }
+    expect(c.gates.any((g) => g.broken && g.open), isTrue, reason: 'after $t s: ${a.x - c.x} ${a.y - c.y} of ${c.w} ${c.h} doors ${c.doors}');
+    while (p.hp > 60 && t < 120) {
+      run(w, .25);
+      w.mobs.removeWhere((m) => m != a);
+      t += .25;
+    }
+    expect(p.hp, lessThan(p.maxHp)); // and then it comes in
+    p.hp = p.maxHp;
+    w.mobs.clear();
+    w.clock = cycleSec - .1;
+    run(w, .3);
+    expect(c.gates.every((g) => !g.broken && g.hp == g.maxHp), isTrue);
+  });
+  test('villages fill up when you come near and empty when you leave', () {
+    for (final cult in [false, true]) {
+      World? w;
+      for (final code in ['ABCD', 'WXYZ', 'QRST', 'MNPL']) {
+        final q = World(code);
+        if (q.villages.any((v) => v.cult == cult)) {
+          w = q;
+          break;
+        }
+      }
+      final p = w!.addPlayer(), v = w.villages.firstWhere((v) => v.cult == cult);
+      w.clock = 20;
+      put(p, v.x + 1500, v.y, v.isl);
+      for (var i = 0; i < 100; i++) {
+        put(p, v.x + 1500, v.y, v.isl);
+        w.clock = 20;
+        p.hp = p.maxHp;
+        run(w, .5);
+      }
+      final band = w.mobs.where((m) => m.village == v).toList();
+      expect(band.length, inInclusiveRange(3, 6));
+      expect(band.every((m) => cult ? m.kind == MobKind.mage || m.kind == MobKind.zealot : m.kind == MobKind.villager || m.kind == MobKind.archer), isTrue);
+      expect(band.every((m) => hypot(m.x - v.x, m.y - v.y) < 250), isTrue); // they stay at home
+      put(p, v.x + 300, v.y, v.isl);
+      for (var i = 0; i < 30 && p.hp == p.maxHp; i++) {
+        run(w, .5);
+        w.clock = 20;
+      }
+      expect(p.hp, lessThan(p.maxHp)); // come close and they attack
+      put(p, 0, 0);
+      p.hp = p.maxHp;
+      run(w, 1);
+      expect(w.mobs.any((m) => m.village == v), isFalse);
+    }
+  });
+  test('a zealot stops bullets from the front, not from behind; a mage throws fire', () {
+    final (w, p) = start();
+    put(p, 1500, 0);
+    final z = Mob(5000, MobKind.zealot, 1650, 0, 220, speed: 0)
+      ..facing = math.pi
+      ..stunT = 99;
+    w.mobs
+      ..clear()
+      ..add(z);
+    p
+      ..gear.add('pistol')
+      ..gun = Gun.pistol
+      ..mag[Gun.pistol] = 8
+      ..input.hit = true
+      ..input.aiming = true
+      ..input.aim = 0;
+    var blocked = 0;
+    for (var i = 0; i < 60; i++) {
+      z.facing = math.pi;
+      run(w, 1 / 30);
+      blocked += w.events.whereType<BlockEv>().length;
+      w.events.clear();
+    }
+    expect(blocked, greaterThan(0));
+    expect(z.hp, 220);
+    for (var i = 0; i < 60; i++) {
+      z.facing = 0;
+      run(w, 1 / 30);
+    }
+    expect(z.hp, lessThan(220));
+    p.input.hit = false;
+    w.mobs
+      ..clear()
+      ..add(Mob(5001, MobKind.mage, p.x + 200, p.y, 60, speed: 70, dmg: 24, stop: 300));
+    var fire = false;
+    for (var i = 0; i < 150; i++) {
+      run(w, 1 / 30);
+      fire |= w.shots.any((s) => s.fire);
+    }
+    expect(fire, isTrue);
+    expect(p.hp, lessThan(p.maxHp));
+  });
+  test('every third day a vendor sails in, trades at the camp and goes home', () {
+    final (w, p) = start();
+    w.night = 3;
+    w.clock = 11;
+    put(p, 0, 120);
+    final seen = <VendorState>{};
+    for (var i = 0; i < 125; i++) {
+      p.hp = p.maxHp;
+      w.mobs.clear();
+      put(p, 0, 120);
+      run(w, 1);
+      final v = w.vendor;
+      if (v == null) continue;
+      seen.add(v.st);
+      if (v.st == VendorState.trade && seen.length == 3) {
+        expect(hypot(v.x, v.y), closeTo(115, 8));
+        put(p, v.x + 40, v.y);
+        expect(w.actLabel(p), isNot('ACT'));
+        expect(w.nearTrader(p, v.stall), isTrue);
+      }
+    }
+    expect(seen.containsAll([VendorState.sailIn, VendorState.walkIn, VendorState.trade, VendorState.walkBack]), isTrue, reason: '$seen');
+    run(w, 60);
+    expect(w.vendor, isNull); // out of sight: gone
+    // follow him and he gets home
+    w.night = 6;
+    w.clock = 11;
+    final boat = Boat(900, DropKind.boat, 0, 0, 0);
+    w.boats.add(boat);
+    var home = false;
+    for (var i = 0; i < 900 * 3 && !(home && w.vendor == null); i++) {
+      p
+        ..hp = p.maxHp
+        ..down = false;
+      w
+        ..mobs.clear()
+        ..sharks.clear();
+      final v = w.vendor;
+      boat.life = 1800;
+      if (v != null && !v.sailing) {
+        boat.riders.clear();
+        p.boat = null;
+        put(p, v.x + 20, v.y, w.landAt(v.x, v.y, 0));
+      }
+      if (v != null && v.sailing && v.st == VendorState.sailHome) {
+        boat
+          ..x = v.bx - math.cos(v.ba) * 150
+          ..y = v.by - math.sin(v.ba) * 150;
+        if (boat.riders.isEmpty) boat.riders.add(p.id);
+        p.boat = boat;
+        put(p, boat.x, boat.y, -1);
+      }
+      w.over = false;
+      if (w.clock > 115) w.clock = 112;
+      run(w, .5);
+      home |= w.vendor?.st == VendorState.home;
+    }
+    expect(home, isTrue);
+  });
+  test('a saved game comes back as it was', () {
+    final (w, p) = start('WXYZ');
+    final c = w.cabins.first, b = Boat(700, DropKind.sloop, homeR + 300, 0, 1);
+    w
+      ..night = 4
+      ..scrapFound = true
+      ..structs.addAll([Struct(701, StructKind.chest, 100, 0)..items[DropKind.wood] = 7, Struct(702, StructKind.gate, 200, 0, mat: 'm', rot: 3, hp: 80)..open = true])
+      ..boats.add(b)
+      ..drops.add(Drop(703, DropKind.gold, 50, 50));
+    w.res[3].hp = 0;
+    w.res[3].regrow = 44;
+    w.loot.last.open = true;
+    c.gates.first
+      ..hp = 0
+      ..broken = true
+      ..open = true;
+    w.kills[MobKind.wolf] = 3;
+    w.mobs.add(Mob(704, MobKind.alien, 900, 0, 60)..hp = 30);
+    p
+      ..bag[DropKind.wood] = 12
+      ..slots.addAll([DropKind.steak, DropKind.trap])
+      ..gear.addAll(['axe', 'pistol'])
+      ..gun = Gun.pistol
+      ..mag[Gun.pistol] = 3
+      ..ability = true
+      ..gems['kills'] = 5
+      ..hp = 61
+      ..boat = b
+      ..isl = -1;
+    b.riders.add(p.id);
+    put(p, b.x, b.y, -1);
+    final text = jsonEncode(w.save()), q = World('WXYZ')..restore(jsonDecode(text) as Map<String, dynamic>), me = q.players.single;
+    Map<String, dynamic> plain(World w) {
+      final m = jsonDecode(jsonEncode(w.save())) as Map<String, dynamic>;
+      (m['players'] as List).first['id'] = 0;
+      (m['boats'] as List).first[5] = 0;
+      return m;
+    }
+
+    expect(plain(q), plain(w));
+    expect([q.night, me.hp, me.slots, me.gun, me.boat!.kind, q.cabins.first.gates.first.broken, q.loot.last.open], [4, 61, [DropKind.steak, DropKind.trap], Gun.pistol, DropKind.sloop, true, true]);
+    expect(q.boats.single.riders, [me.id]);
+    run(q, 20);
+    expect(q.over, isFalse);
+    expect(() => World('ABCD').restore(jsonDecode(text) as Map<String, dynamic>), throwsFormatException);
+    // ten minutes of play later it can still be saved and loaded
+    for (var i = 0; i < 600; i++) {
+      me.hp = me.maxHp;
+      run(q, 1);
+    }
+    World('WXYZ').restore(jsonDecode(jsonEncode(q.save())) as Map<String, dynamic>);
+  });
+}

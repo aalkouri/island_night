@@ -13,7 +13,7 @@ A native app (Flutter + Flame, Dart). The game runs on the phone; nothing in her
 ## Stages
 1. **Done:** home island, walking and running, gathering, campfire, day and night, lighting and sea.
 2. **Done:** fighting, all creatures of the home island, the map, sounds made in code (`lib/game/synth.dart`), crafting, building, cooking, smelting, traps, levels, diamonds and all 20 classes. Diamonds, unlocked classes and levels are kept on the phone (`lib/profile.dart`).
-3. **Done:** the outer islands and their creatures, boats, sharks, storms, fishing, campfires on other islands, chests, traders, guns and class abilities. **Next:** villages, cabins, cultists, the travelling vendor, saving a game on the phone.
+3. **Done:** the outer islands and their creatures, boats, sharks, storms, fishing, campfires on other islands, chests, traders, guns, class abilities, cabins, villages, cult camps, the travelling vendor, and saving a game on the phone (`lib/sim/save.dart`).
 4. Accounts, database, cloud saves (a separate small service).
 5. Co-op: one phone hosts, the server relays.
 6. Google Play and App Store.

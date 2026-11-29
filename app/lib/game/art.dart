@@ -12,10 +12,11 @@ class Art {
   late List<ui.Image> chests; // small, silver, golden: each closed and open
   late ui.Image trap, glow, shadow, ring, grass, sand, snow, basalt, tuft, flower, pebble, flame;
   late Map<DropKind, ui.Image> drops;
+  late Map<String, ui.Image> things; // around loot spots, in villages and in cabins (a cabin's furniture: 0 closed, 1 opened)
   late ui.FragmentProgram water, light;
 
   static final names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'axe', 'pick', 'sword', 'spear', 'bench', 'chest', 'pot', 'smelter', 'spike_trap', 'wall', 'rock_wall', 'metal_wall', 'gate', 'steak', 'boat', 'sloop', 'galleon', 'cactus', 'pistol', 'rifle', 'scorpion', 'salamander', 'vulture',
-    for (final n in ['alien', 'spitter', 'brute', 'charger', 'villager', 'wolf', 'boar', 'rabbit', 'penguin', 'survivor', 'alpha_wolf', 'bear', 'mammoth', 'golem', 'imp']) ...['${n}_front', '${n}_side', '${n}_back'],
+    for (final n in ['alien', 'spitter', 'brute', 'charger', 'villager', 'wolf', 'boar', 'rabbit', 'penguin', 'survivor', 'alpha_wolf', 'bear', 'mammoth', 'golem', 'imp', 'mage', 'zealot']) ...['${n}_front', '${n}_side', '${n}_back'],
   ];
   bool _loaded = false;
 
@@ -89,6 +90,7 @@ class Art {
       }
       c.drawCircle(const Offset(20, 15), 4, Paint()..color = const Color(0xffd4a017));
     });
+    things = await _things();
     drops = {
       DropKind.scrap: await _draw(26, 22, (c) {
         c.drawPath(Path()..addPolygon(const [Offset(3, 14), Offset(8, 4), Offset(17, 3), Offset(23, 10), Offset(19, 19), Offset(8, 20)], true), Paint()..color = const Color(0xff6f8796));
@@ -201,6 +203,171 @@ class Art {
           c.drawCircle(const Offset(30, 27), 2, Paint()..color = const Color(0xff1c120a));
         }
       });
+
+  static Future<Map<String, ui.Image>> _things() async {
+    Paint p(int col) => Paint()..color = Color(col > 0xffffff ? col : 0xff000000 | col);
+    Paint s(int col, double w) => p(col)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w
+      ..strokeCap = StrokeCap.round;
+    const edge = 0x80000000, dim = 0x33000000;
+    void ell(Canvas c, double x, double y, double rx, double ry, int col) => c.drawOval(Rect.fromCenter(center: Offset(x, y), width: rx * 2, height: ry * 2), p(col));
+    void box(Canvas c, double x, double y, double w, double h, int col) => c.drawRect(Rect.fromLTWH(x, y, w, h), p(col));
+    void tri(Canvas c, List<double> v, int col) => c.drawPath(Path()..addPolygon([for (var i = 0; i < v.length; i += 2) Offset(v[i], v[i + 1])], true), p(col));
+    final out = {
+      'mush': await _draw(46, 36, (c) {
+        for (final (x, y, r) in const [(12.0, 26.0, 8.0), (28.0, 22.0, 10.0), (20.0, 30.0, 6.0)]) {
+          box(c, x - 2, y - 4, 4, 9, 0xeadfc8);
+          ell(c, x, y - 5, r, r * .7, 0xd33f3a);
+          ell(c, x - 2, y - 7, 1.6, 1.6, 0xffffff);
+          ell(c, x + 3, y - 5, 1.3, 1.3, 0xffffff);
+        }
+      }),
+      'log': await _draw(62, 30, (c) {
+        c.drawRRect(RRect.fromLTRBR(4, 8, 56, 24, const Radius.circular(7)), p(0x5a3a1e));
+        box(c, 8, 9, 44, 4, 0x7b5230);
+        ell(c, 22, 10, 10, 3, 0x4f8a3c);
+        ell(c, 42, 11, 8, 3, 0x4f8a3c);
+        ell(c, 55, 16, 4, 7, 0xd9b676);
+      }),
+      'cairn': await _draw(40, 44, (c) {
+        for (final (x, y, rx, ry, col) in const [(20.0, 36.0, 15.0, 8.0, 0x8b9096), (20.0, 26.0, 11.0, 7.0, 0xa2a8ae), (20.0, 17.0, 7.0, 6.0, 0xb6bcc2), (20.0, 10.0, 4.0, 4.0, 0xc9ced3)]) {
+          ell(c, x, y, rx, ry, col);
+          c.drawOval(Rect.fromCenter(center: Offset(x, y), width: rx * 2, height: ry * 2), s(0x4d000000, 1));
+        }
+      }),
+      'bones': await _draw(64, 42, (c) {
+        c.drawLine(const Offset(10, 36), const Offset(54, 36), s(0xefe6cf, 4));
+        for (var i = 0; i < 5; i++) {
+          c.drawArc(Rect.fromCenter(center: const Offset(32, 22), width: 20.0 + i * 6, height: 8.0 + i * 8), math.pi, math.pi, false, s(0xefe6cf, 4));
+        }
+      }),
+      'skull': await _draw(34, 34, (c) {
+        ell(c, 17, 14, 12, 11, 0xefe6cf);
+        box(c, 10, 20, 14, 9, 0xefe6cf);
+        ell(c, 12, 14, 3.4, 3.4, 0x2b2118);
+        ell(c, 22, 14, 3.4, 3.4, 0x2b2118);
+        box(c, 15, 21, 1.5, 6, 0x2b2118);
+        box(c, 19, 21, 1.5, 6, 0x2b2118);
+      }),
+      'pillar': await _draw(48, 78, (c) {
+        ell(c, 24, 72, 20, 6, 0x2e000000);
+        box(c, 10, 20, 28, 52, 0xcdb98a);
+        box(c, 28, 20, 10, 52, 0xb6a173);
+        tri(c, const [8, 20, 14, 8, 22, 14, 30, 4, 40, 20], 0xdccb9c);
+        box(c, 6, 68, 36, 8, 0xa8946a);
+      }),
+      'dry': await _draw(46, 38, (c) {
+        for (var i = 0; i < 14; i++) {
+          final a = i / 14 * tau;
+          c.drawPath(Path()..moveTo(23, 22)..quadraticBezierTo(23 + math.cos(a) * 12, 22 + math.sin(a) * 4, 23 + math.cos(a + .6) * 19, 22 + math.sin(a + .6) * 14), s(0xa07a3c, 2));
+        }
+      }),
+      'ice': await _draw(48, 56, (c) {
+        for (final (x, y, w, h) in const [(14.0, 50.0, 9.0, 34.0), (26.0, 52.0, 11.0, 46.0), (37.0, 50.0, 8.0, 28.0)]) {
+          tri(c, [x - w / 2, y, x, y - h, x + w / 2, y], 0xbfe6ff);
+          tri(c, [x - 1, y, x, y - h, x + w / 4, y], 0x99ffffff);
+        }
+      }),
+      'stump': await _draw(46, 40, (c) {
+        box(c, 10, 14, 26, 22, 0x6b4a2c);
+        ell(c, 23, 14, 13, 5, 0x8a6540);
+        ell(c, 23, 11, 14, 5, 0xf2f7fb);
+        ell(c, 14, 15, 5, 3, 0xf2f7fb);
+        box(c, 31, 22, 3, 12, 0xd9a441);
+      }),
+      'snowm': await _draw(60, 36, (c) {
+        ell(c, 30, 26, 26, 11, 0xeef4fa);
+        ell(c, 22, 20, 14, 10, 0xeef4fa);
+        ell(c, 38, 22, 12, 8, 0xeef4fa);
+        ell(c, 30, 30, 22, 5, 0xcfe0ee);
+      }),
+      'tipi': await _draw(120, 136, (c) {
+        ell(c, 60, 122, 52, 11, 0x38000000);
+        c.drawLine(const Offset(52, 10), const Offset(46, 0), s(0x5a3a1e, 4));
+        c.drawLine(const Offset(68, 10), const Offset(74, 0), s(0x5a3a1e, 4));
+        tri(c, const [60, 8, 112, 122, 8, 122], 0xe8d4a6);
+        c.drawPath(Path()..addPolygon(const [Offset(60, 8), Offset(112, 122), Offset(8, 122)], true), s(edge, 2));
+        tri(c, const [60, 8, 112, 122, 76, 122], 0xd3b97d);
+        for (var i = 0; i < 3; i++) {
+          box(c, 48.0 - i * 11, 46.0 + i * 20, 24.0 + i * 22, 5, 0xb3402a);
+        }
+        tri(c, const [60, 70, 76, 122, 44, 122], 0x3a2412);
+      }),
+      'vfire': await _draw(90, 60, (c) {
+        ell(c, 45, 42, 36, 12, dim);
+        for (var i = 0; i < 9; i++) {
+          final a = i / 9 * tau;
+          ell(c, 45 + math.cos(a) * 28, 38 + math.sin(a) * 11, 7, 5, 0x8a8d92);
+        }
+        c.drawLine(const Offset(30, 40), const Offset(60, 34), s(0x4b2f17, 6));
+        c.drawLine(const Offset(32, 33), const Offset(58, 42), s(0x4b2f17, 6));
+      }),
+    };
+    for (final o in const [false, true]) {
+      final n = o ? 1 : 0;
+      out['cabinet$n'] = await _draw(56, 70, (c) {
+        ell(c, 28, 64, 22, 5, dim);
+        box(c, 8, 8, 40, 54, 0x6e4623);
+        box(c, 10, 10, 36, 50, 0x8a5a2b);
+        c.drawRect(const Rect.fromLTWH(8, 8, 40, 54), s(edge, 1.5));
+        if (o) {
+          box(c, 12, 12, 32, 46, 0x1c130a);
+          box(c, 2, 12, 10, 46, 0xa8733a);
+          box(c, 44, 12, 10, 46, 0xa8733a);
+        } else {
+          for (final x in const [12.0, 29.0]) {
+            box(c, x, 12, 15, 46, 0xa8733a);
+            c.drawRect(Rect.fromLTWH(x, 12, 15, 46), s(edge, 1.5));
+          }
+          ell(c, 24, 36, 2.2, 2.2, 0xffe27a);
+          ell(c, 32, 36, 2.2, 2.2, 0xffe27a);
+          box(c, 6, 4, 44, 6, 0x5a3a1c);
+        }
+      });
+      out['barrel$n'] = await _draw(50, 60, (c) {
+        ell(c, 25, 54, 21, 5, dim);
+        c.drawPath(Path()..moveTo(8, 18)..quadraticBezierTo(2, 36, 8, 52)..lineTo(42, 52)..quadraticBezierTo(48, 36, 42, 18)..close(), p(0x7a4a22));
+        for (final y in const [24.0, 36.0, 47.0]) {
+          c.drawPath(Path()..moveTo(6, y)..quadraticBezierTo(25, y + 5, 44, y), s(0x3b3f45, 3));
+        }
+        ell(c, 25, 18, 17, 7, o ? 0x1c130a : 0xa56b34);
+        c.drawOval(Rect.fromCenter(center: const Offset(25, 18), width: 34, height: 14), s(edge, 1.5));
+        if (!o) ell(c, 25, 17, 12, 4, 0xc28a4a);
+      });
+      out['crate$n'] = await _draw(56, 54, (c) {
+        ell(c, 28, 48, 23, 5, dim);
+        box(c, 8, 16, 40, 30, 0x9a6a35);
+        c.drawRect(const Rect.fromLTWH(8, 16, 40, 30), s(0x4a2f14, 2.5));
+        c.drawLine(const Offset(8, 16), const Offset(48, 46), s(0x4a2f14, 2.5));
+        c.drawLine(const Offset(48, 16), const Offset(8, 46), s(0x4a2f14, 2.5));
+        box(c, 6, 10, 44, 9, o ? 0x1c130a : 0xb8803f);
+        c.drawRect(const Rect.fromLTWH(6, 10, 44, 9), s(0x4a2f14, 2.5));
+        if (o) tri(c, const [34, 4, 40, 0, 54, 10, 50, 16], 0xb8803f);
+      });
+      out['shelf$n'] = await _draw(64, 62, (c) {
+        const cols = [0xc0392b, 0x2e86c1, 0xd4ac0d, 0x27ae60, 0x8e44ad];
+        ell(c, 32, 56, 26, 5, dim);
+        box(c, 6, 8, 52, 46, 0x5a3a1c);
+        box(c, 9, 11, 46, 18, 0x2b1a0c);
+        box(c, 9, 32, 46, 19, 0x2b1a0c);
+        box(c, 6, 29, 52, 4, 0x7a4a22);
+        box(c, 6, 52, 52, 3, 0x7a4a22);
+        for (var i = 0; i < 8; i++) {
+          box(c, 11 + i * 5.4, 15.0 + i % 3, 4, 13.0 - i % 3, cols[i % 5]);
+        }
+        if (o) {
+          box(c, 12, 36, 40, 12, 0x1c130a);
+        } else {
+          for (var i = 0; i < 4; i++) {
+            box(c, 12.0 + i * 8, 38, 6, 11, cols[(i + 2) % 5]);
+          }
+          box(c, 44, 41, 8, 8, 0xd9c7a0);
+        }
+      });
+    }
+    return out;
+  }
 
   static Future<ui.Image> _cup(int body, int top) => _draw(22, 24, (c) {
         c.drawPath(Path()..addPolygon(const [Offset(3, 5), Offset(19, 5), Offset(17, 22), Offset(5, 22)], true), Paint()..color = Color(body));

@@ -169,6 +169,7 @@ extension Sea on World {
     if (!inIsland(islands[n], p.x, p.y, 250)) return _no('Too close to the shore.');
     if (fires.any((f) => f.isl == n)) return _no('This island already has a campfire.');
     if (fires.any((f) => hypot(f.x - p.x, f.y - p.y) < 260)) return _no('Too close to another campfire.');
+    if (cabinAt(p.x, p.y, 120) != null) return _no('Too close to a cabin.');
     if (resNear(p.x, p.y).any((r) => hypot(r.x - p.x, r.y - p.y) < 140)) return _no('Too close to a tree, rock, bush or ore. Find a clearer spot.');
     p.slots.removeAt(i);
     fires.add(Fire(p.x, p.y, n, fuel: 120));

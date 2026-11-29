@@ -10,6 +10,7 @@ import '../profile.dart';
 import 'art.dart';
 import 'map_view.dart';
 import 'sound.dart';
+part 'cabin_view.dart';
 part 'land_view.dart';
 part 'mobs_view.dart';
 part 'sea_view.dart';
@@ -30,7 +31,8 @@ class Hud {
   int level = 1, tea = 0;
   String ability = '', gun = ''; // emoji, empty without one
   double abilityCd = 0, boat = -1; // boat: how much is left of it, 0..1
-  bool reloading = false, aboard = false;
+  bool reloading = false, aboard = false, locked = false;
+  int best = 0;
   Recipe? placing;
   String? problem; // why it cannot go here
   Map<String, int> gems = const {};
@@ -98,9 +100,25 @@ class _Item {
 }
 
 class IslandGame extends Game {
-  IslandGame({String? code, this.artReady, this.sound, Art? art, this.cls, this.profile})
+  IslandGame({String? code, this.artReady, this.sound, Art? art, ClassDef? cls, this.profile})
       : world = World(code ?? _newCode()),
-        art = art ?? Art();
+        art = art ?? Art() {
+    me = world.addPlayer(cls, profile?.xp[(cls ?? classes.first).id] ?? 0);
+  }
+
+  /// Goes on with a saved game. Throws if the save cannot be read.
+  IslandGame.load(Map<String, dynamic> m, {this.sound, Art? art, this.profile, this.artReady})
+      : world = World((m['world'] as Map)['code'] as String),
+        art = art ?? Art() {
+    world.restore(m['world'] as Map<String, dynamic>);
+    me = world.players.first;
+    me.xp = math.max(me.xp, profile?.xp[me.cls.id] ?? 0);
+    me.staMost = staMax(levelOf(me.xp));
+    _banked = me.gems.values.fold(0, (a, b) => a + b);
+    for (final s in m['seen'] as List) {
+      explored.cells.add(((s as List)[0] as int, s[1] as int));
+    }
+  }
 
   static String _newCode() {
     const l = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -113,9 +131,8 @@ class IslandGame extends Game {
   final Art art;
   final Sound? sound; // none in tests
   final Explored explored = Explored();
-  final ClassDef? cls;
   final Profile? profile; // none in tests
-  late final Player me = world.addPlayer(cls, profile?.xp[(cls ?? classes.first).id] ?? 0);
+  late final Player me;
   final ValueNotifier<Panel?> panel = ValueNotifier(null);
   final ValueNotifier<Pool?> fishing = ValueNotifier(null); // reeling in a fish
   final ValueNotifier<Hud> hud = ValueNotifier(Hud());
@@ -170,8 +187,15 @@ class IslandGame extends Game {
     final p = profile;
     if (p == null) return;
     final n = me.gems.values.fold(0, (a, b) => a + b);
-    p.add(me.cls.id, n - _banked, me.xp);
+    p.add(me.cls.id, n - _banked, me.xp, world.night);
     _banked = n;
+  }
+
+  /// Keeps the whole game on this phone, so that it can go on later.
+  void save() {
+    bank();
+    if (world.over || !ready) return;
+    profile?.saveGame({'day': world.night, 'cls': me.cls.id, 'world': world.save(), 'seen': [for (final (x, y) in explored.cells) [x, y]]});
   }
 
   void pressAct(bool on) {
@@ -224,7 +248,7 @@ class IslandGame extends Game {
   double t = 0, camX = 0, camY = 0, zoom = 1, _acc = 0, _shake = 0, _hudT = 0, _fireTick = 0, _smokeTick = 0, _toastT = 0, _flash = 0, _boltT = 3;
   String _toast = '';
   final Map<Mob, _MobView> _mv = {};
-  double _hurt = 0, _downT = 0, _seeT = 0, _popT = 0, _stepT = 0;
+  double _hurt = 0, _downT = 0, _seeT = 0, _popT = 0, _saveT = 30, _stepT = 0;
   int _phase = -1;
   final Set<Fire> _lit = {};
   final Map<Fire, double> _rings = {};
@@ -232,11 +256,13 @@ class IslandGame extends Game {
   final List<_Blast> _blasts = [];
   final Map<String, TextPainter> _labels = {};
   final Map<int, _Land> _lands = {};
+  final Map<Cabin, _CabinView> _cabinViews = {};
+  final Map<Res, double> _rustled = {};
   final List<(int, double)> _near = [];
   int _frames = 0;
   double _fpsT = 0, _worst = 0;
   Size _size = Size.zero;
-  final List<_Part> _under = [], _over = [];
+  final List<_Part> _under = [], _over = [], _smoke = [];
   final Map<Res, _ResView> _rv = {};
   final List<_Faller> _fallers = [];
   final Map<Drop, _DropView> _dv = {};
@@ -281,6 +307,14 @@ class IslandGame extends Game {
   void _events() {
     for (final e in world.events) {
       switch (e) {
+        case BlockEv(:final x, :final y):
+          sound?.play('clang', x - me.x, y - me.y);
+          _burst(_over, x, y - 10, 6, 0xffe9a0, 130, .09);
+        case VendorHomeEv(:final player, :final vendor):
+          if (player == me.id) {
+            explored.visit(vendor.home.tx, vendor.home.ty);
+            _say('🧳 So this is where the ${vendor.name} lives!', 5);
+          }
         case SwingEv(:final player, :final angle, :final tool):
           final w = _who[player];
           if (w != null) {
@@ -375,8 +409,8 @@ class IslandGame extends Game {
           _burst(_under, x, y, 14, 0xd9c79a, 110, .2);
         case WallHitEv(:final wall):
           sound?.play('hit', wall.x - me.x, wall.y - me.y);
-          _burst(_under, wall.x, wall.y - 8, wall.dead ? 16 : 5, wall.mat == 'r' ? 0xaab0b8 : wall.mat == 'm' ? 0xb8d0de : 0xb98349, wall.dead ? 160 : 100, .13);
-          if (wall.dead) sound?.play('rockbreak', wall.x - me.x, wall.y - me.y);
+          _burst(_under, wall.x, wall.y - 8, wall.dead || wall.broken ? 16 : 5, wall.mat == 'r' ? 0xaab0b8 : wall.mat == 'm' ? 0xb8d0de : 0xb98349, wall.dead ? 160 : 100, .13);
+          if (wall.dead || wall.broken) sound?.play('rockbreak', wall.x - me.x, wall.y - me.y);
         case StationEv(sound: final name, :final x, :final y):
           sound?.play(name, x - me.x, y - me.y);
           if (name == 'smeltDone') _burst(_over, x, y - 14, 10, 0xffd08a, 120, .12);
@@ -486,7 +520,10 @@ class IslandGame extends Game {
       w.y = w.py + (p.y - w.py) * u;
       if (dt > 0) w.speed += (hypot(w.x - ox, w.y - oy) / dt - w.speed) * math.min(1, dt * 10);
       final moving = w.speed > 8 && p.boat == null;
-      if (moving) w.walk += dt * _clamp(w.speed / 150, .7, 1.7);
+      if (moving) {
+        w.walk += dt * _clamp(w.speed / 150, .7, 1.7);
+        _rustle(w.x, w.y, w.speed);
+      }
       if (w.swingT >= 0 && (w.swingT += dt) > .42) w.swingT = -1;
       if (moving && w.speed > 30 && (w.dust -= dt) <= 0) {
         w.dust = .14;
@@ -513,10 +550,14 @@ class IslandGame extends Game {
     camY += (w.y - camY) * math.min(1, dt * 10);
     _shake = math.max(0, _shake - dt);
     _stepEffects(dt);
+    _stepCabinViews(dt);
     if ((_toastT -= dt) < 0) _toast = '';
     _hurt = math.max(0, _hurt - dt);
     if (world.over) {
-      if (_downT == 0) bank();
+      if (_downT == 0) {
+        bank();
+        profile?.dropSave(); // the run is lost
+      }
       _downT += dt;
     }
     _listen(dt, w);
@@ -552,7 +593,9 @@ class IslandGame extends Game {
         ..slots = [...me.slots]
         ..level = levelOf(me.xp)
         ..tea = me.tea.ceil()
-        ..ability = me.ability ? me.cls.ability.emoji : ''
+        ..ability = me.cls.ability.emoji
+        ..locked = !me.ability
+        ..best = profile?.best ?? 0
         ..abilityCd = me.abilityCd
         ..gun = gun == null ? (Gun.values.any((g) => me.gear.contains(g.name)) ? '⚔️' : '') : '${gun.emoji} ${me.mag[gun]}/${me.bag[gun.ammo]}'
         ..reloading = gun != null && me.reload > 0
@@ -576,7 +619,7 @@ class IslandGame extends Game {
       sound?.ambience(darkness(world.clock) / .74, sea * sea, f != null && f.fuel > 0 ? 1 - hypot(w.x - f.x, w.y - f.y) / 520 : 0);
     }
     if (world.phase != _phase) {
-      if (_phase >= 0) bank();
+      if (_phase >= 0) save();
       if (_phase >= 0) sound?.play(world.phase == 1 ? 'horn' : world.phase == 2 ? 'night' : 'dawn');
       _phase = world.phase;
     }
@@ -587,6 +630,10 @@ class IslandGame extends Game {
         sound?.play('fireOut', f.x - w.x, f.y - w.y);
       }
     }
+    if ((_saveT -= dt) <= 0) {
+      _saveT = 30;
+      save();
+    }
     if ((_popT -= dt) <= 0) {
       _popT = _rnd(.05, .4);
       final f = world.fireNear(w.x, w.y, 600);
@@ -595,7 +642,7 @@ class IslandGame extends Game {
   }
 
   void _stepEffects(double dt) {
-    for (final l in [_under, _over]) {
+    for (final l in [_under, _over, _smoke]) {
       l.removeWhere((p) {
         p.life -= dt;
         p.x += p.vx * dt;
@@ -699,6 +746,7 @@ class IslandGame extends Game {
     _zones(c);
     _atlas(c, _under, false);
     _entities(c, hw, hh);
+    _atlas(c, _smoke, false);
     c.restore();
     _night(c, w, h);
     cam();
@@ -709,6 +757,7 @@ class IslandGame extends Game {
     _drawShots(c);
     _drawBullets(c);
     _aimArrow(c);
+    _fireTip(c);
     _fireflies(c, hw, hh);
     for (final x in _texts) {
       c.save();
@@ -783,6 +832,7 @@ class IslandGame extends Game {
       }));
     }
     _lootItems(c, items, hw, hh);
+    _placeItems(c, items, hw, hh);
     _boatItems(items, hw, hh);
     _turretItems(items);
     if (placing != null) items.add(_Item(1e9, _ghost));
@@ -1018,16 +1068,21 @@ class IslandGame extends Game {
     if (tr.isNotEmpty) c.drawAtlas(art.glow, tr, List.filled(tr.length, const Rect.fromLTWH(0, 0, 128, 128)), cl, BlendMode.modulate, null, Paint()..blendMode = BlendMode.plus);
   }
 
-  /// An arrow at the edge of the screen pointing back to the fire.
+  /// An arrow at the edge of the screen pointing to the nearest campfire, and how far it is.
   void _homeArrow(Canvas c, double w, double h) {
-    final x = -camX * zoom, y = -camY * zoom;
+    final f = world.fires.reduce((a, b) => hypot(a.x - camX, a.y - camY) <= hypot(b.x - camX, b.y - camY) ? a : b);
+    if (f.fuel <= 0) return;
+    final x = (f.x - camX) * zoom, y = (f.y - camY) * zoom;
     if (x.abs() < w / 2 && y.abs() < h / 2) return;
     final a = math.atan2(y, x), k = math.min((w / 2 - 46) / math.max(.001, math.cos(a).abs()), (h / 2 - 160) / math.max(.001, math.sin(a).abs()));
     c.save();
     c.translate(w / 2 + math.cos(a) * k, h / 2 + math.sin(a) * k);
     c.drawCircle(Offset.zero, 17, Paint()..color = const Color(0xa6000000));
     c.rotate(a);
-    c.drawPath(Path()..addPolygon(const [Offset(12, 0), Offset(-6, -9), Offset(-2, 0), Offset(-6, 9)], true), Paint()..color = Color(world.fuel > 0 ? 0xffffa040 : 0xff9e9e9e));
+    c.drawPath(Path()..addPolygon(const [Offset(12, 0), Offset(-6, -9), Offset(-2, 0), Offset(-6, 9)], true), Paint()..color = const Color(0xffffa040));
+    c.rotate(-a);
+    final p = _label('${(hypot(x, y) / zoom / 100).round() * 10} m', 12);
+    p.paint(c, Offset(_clamp(-p.width / 2, -math.cos(a) * k - w / 2 + 4, w / 2 - math.cos(a) * k - p.width - 4), 19));
     c.restore();
   }
 

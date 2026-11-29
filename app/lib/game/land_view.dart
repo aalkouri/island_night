@@ -213,18 +213,10 @@ extension _Ground on IslandGame {
       if (_onScreen(l.x, l.y, hw + l.r, hh + l.r)) _lavaPool(c, l);
     }
     for (final l in world.loot) {
-      if (!_onScreen(l.x, l.y, hw + 160, hh + 160)) continue;
-      final rnd = mulberry(l.seed), stone = l.b == 'l' ? const Color(0xff7a5a50) : l.b == 's' ? const Color(0xffaab6c2) : const Color(0xffffffff);
-      c.drawOval(Rect.fromCenter(center: Offset(l.x, l.y), width: 170, height: 110), Paint()..color = const Color(0x4d4a3520));
-      for (var i = 0; i < 9; i++) {
-        final a = i / 9 * tau + rnd() * .4, im = art.pebble; // a ring of stones
-        c.save();
-        c.translate(l.x + math.cos(a) * 80, l.y + math.sin(a) * 50);
-        c.scale(1.2 + rnd() * .8);
-        _pic(c, im, 16, 12, .5, .9, Paint()..colorFilter = ColorFilter.mode(stone, BlendMode.modulate)..filterQuality = FilterQuality.medium);
-        c.restore();
-      }
+      if (l.cab > 0 || !_onScreen(l.x, l.y, hw + 160, hh + 160)) continue;
+      c.drawOval(Rect.fromCenter(center: Offset(l.x, l.y + 6), width: 184, height: 124), Paint()..color = Color(l.b == 's' ? 0x2ecfe0ee : l.b == 'd' ? 0x2eb98d44 : l.b == 'l' ? 0x2e4a2a2e : 0x2e2e5a2a));
     }
+    _cabinGround(c, hw, hh);
   }
 
   static const _lavaCols = [(1.14, Color(0xe6120a0c)), (1.0, Color(0xff8a2a0c)), (.8, Color(0xffe8561a)), (.5, Color(0xe6ffa23a)), (.22, Color(0xb3ffe08a))];
@@ -257,8 +249,11 @@ extension _Ground on IslandGame {
 
   void _lootItems(Canvas c, List<_Item> items, double hw, double hh) {
     for (final l in world.loot) {
-      if (!_onScreen(l.x, l.y, hw + 160, hh + 160)) continue;
-      if (l.tier > 0) {
+      if (!_onScreen(l.cab > 0 ? l.cx : l.x, l.cab > 0 ? l.cy : l.y, hw + 160, hh + 160)) continue;
+      if (l.cab == 0) _spotItems(items, l);
+      if (l.kind != 'chest') {
+        items.add(_Item(l.cy, (c) => _pile(c, art.things['${l.kind}${l.open ? 1 : 0}']!, l.cx, l.cy, 1, .85)));
+      } else if (l.tier > 0) {
         _shadowAt(c, l.cx, l.cy + 6, 1.1, .5);
         items.add(_Item(l.cy, (c) {
           c.save();

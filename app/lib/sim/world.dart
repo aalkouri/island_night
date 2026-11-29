@@ -1,14 +1,18 @@
 // The game rules, with no drawing code in here: they run on the phone (later: on the host's phone in co-op) and in tests without a screen.
 // Ported from class Room in server.js: walking and running, gathering, campfires, day and night, fighting (creatures.dart), crafting and
-// building (craft.dart), the outer islands and their traders (places.dart), boats and fish (sea.dart), guns and abilities (abilities.dart).
+// building (craft.dart), the outer islands and their traders (places.dart), cabins, villages and the travelling vendor, boats and fish (sea.dart),
+// guns and abilities (abilities.dart), saving (save.dart).
 import 'dart:math' as math;
 import 'shapes.dart';
 part 'abilities.dart';
+part 'cabins.dart';
 part 'classes.dart';
 part 'craft.dart';
 part 'creatures.dart';
 part 'places.dart';
+part 'save.dart';
 part 'sea.dart';
+part 'villages.dart';
 
 const double daySec = 90, duskSec = 30, nightSec = 60, cycleSec = daySec + duskSec + nightSec;
 const int bagMax = 99, fireMax = 20, dropMax = 160;
@@ -43,8 +47,11 @@ enum ResKind {
 }
 
 class Res {
-  Res(this.kind, this.x, this.y, [this.isl = 0]) : hp = kind.hp;
+  Res(this.kind, this.x, this.y, [this.isl = 0])
+      : hp = kind.hp,
+        was = kind;
   final int isl;
+  final ResKind was; // what the game code put here
   ResKind kind;
   final double x, y;
   double hp, regrow = 0;
@@ -111,6 +118,7 @@ class Player {
   final List<DropKind> slots = [];
   final Map<String, int> gems = {}; // diamonds earned this run, by where they came from: days, kills, finds
   // walls round this player, worked out now and then
+  Cabin? _encCab; // shut in a cabin
   double _encAt = -9, _pathAt = -9, _px = 0, _py = 0;
   List<Struct>? _enc;
   List<int>? _blk, _dist;
@@ -146,6 +154,8 @@ class LootEv extends Ev { LootEv(this.loot); final Loot loot; }
 class FishEv extends Ev { FishEv(this.player, this.pool); final int player; final Pool pool; }
 class TradeEv extends Ev { TradeEv(this.player, this.loot); final int player; final Loot loot; }
 class BoomEv extends Ev { BoomEv(this.x, this.y, this.r); final double x, y, r; }
+class BlockEv extends Ev { BlockEv(this.x, this.y); final double x, y; }
+class VendorHomeEv extends Ev { VendorHomeEv(this.player, this.vendor); final int player; final Vendor vendor; }
 class AbilityEv extends Ev { AbilityEv(this.player); final int player; }
 
 class World {
@@ -154,6 +164,10 @@ class World {
     _genHome();
     for (var i = 1; i < islands.length; i++) {
       res.addAll(islandRes(islands[i], i, code));
+    }
+    for (final c in cabins) {
+      // nothing grows in a cabin or right up against it
+      res.removeWhere((r) => r.isl == c.isl && (r.x - c.x).abs() < c.w / 2 + 110 && (r.y - c.y).abs() < c.h / 2 + 110);
     }
     _grid = {};
     for (final r in res) {
@@ -171,8 +185,13 @@ class World {
   final List<Shot> shots = [];
   final List<Struct> structs = [];
   final List<Fire> fires = [Fire(0, 0, 0)]; // the first one is home's
-  late final List<Loot> loot = genLoot(islands, code);
-  late final List<Lava> lava = genLava(islands, code, loot);
+  late final List<Loot> _spots = genLoot(islands, code);
+  late final List<Lava> lava = genLava(islands, code, _spots);
+  late final List<Village> villages = genVillages(islands, code, _spots, lava);
+  late final (List<Cabin>, List<Loot>) _cabins = genCabins(islands, code, _spots);
+  List<Cabin> get cabins => _cabins.$1;
+  late final List<Loot> loot = [..._spots, ..._cabins.$2]; // loot spots, then what is in the cabins
+  Vendor? vendor;
   final List<Boat> boats = [];
   final List<Shark> sharks = [];
   final List<Pool> pools = [];
@@ -185,7 +204,7 @@ class World {
   late math.Random _rnd;
   late Map<int, List<Res>> _grid;
   double clock = 0;
-  int night = 1, _nextId = 1, _resAt = 0;
+  int night = 1, _nextId = 1, _resAt = 0, _vendNight = 0;
   double _windedAt = -9, _preyT = 0, _beastT = 0, _twinT = 0, _poolT = 2, _activeT = 0;
   final Map<int, int> _chargerNight = {}, _raidNight = {}; // by island
   Set<int> _active = {}; // islands with a player close enough to need their animals
@@ -280,6 +299,7 @@ class World {
     if (clock >= cycleSec) {
       clock -= cycleSec;
       night++;
+      _mendDoors();
       for (final p in players) {
         _gainXp(p, 40 + 8 * (night - 1));
       }
@@ -314,7 +334,9 @@ class World {
       _stepPlayer(p, dt);
     }
     _stepTwins(dt);
+    _stepVendor(dt);
     _stepStructs(dt);
+    _stepCabins(dt);
     _stepDrops(dt);
     _stepMobs(dt);
     if (players.isEmpty || players.any((p) => !p.down)) return;
@@ -489,8 +511,12 @@ class World {
       }
       final g = _gateNear(p);
       if (g != null) {
-        g.open = !g.open;
         p.actWait = .3;
+        if (g.broken) {
+          events.add(ToastEv('This door is smashed. It will be mended by morning.', p.id));
+          return;
+        }
+        g.open = !g.open;
         events.add(StationEv('chest', g.x, g.y));
         return;
       }

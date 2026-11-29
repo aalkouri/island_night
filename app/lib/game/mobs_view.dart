@@ -18,6 +18,8 @@ const _looks = {
   MobKind.charger: _Look('charger', 92, 18, _Gait.trot, normal: 160, shadow: 2.6),
   MobKind.villager: _Look('villager', 44, 10, _Gait.walk, shadow: .8, bar: 34),
   MobKind.archer: _Look('villager', 44, 10, _Gait.walk, shadow: .8, bar: 34),
+  MobKind.mage: _Look('mage', 46, 10, _Gait.walk, shadow: .8, bar: 34),
+  MobKind.zealot: _Look('zealot', 54, 11, _Gait.walk, normal: 70, shadow: 1, bar: 40),
   MobKind.wolf: _Look('wolf', 50, 8, _Gait.trot, normal: 150, shadow: 1.2, bar: 34),
   MobKind.boar: _Look('boar', 48, 9, _Gait.trot, normal: 130, shadow: 1.2, bar: 34),
   MobKind.rabbit: _Look('rabbit', 30, 5, _Gait.hop, shadow: .5),
@@ -54,6 +56,7 @@ extension _MobPictures on IslandGame {
       if (dt > 0) v.speed += (hypot(v.x - ox, v.y - oy) / dt - v.speed) * math.min(1, dt * 10);
       v.age += dt;
       v.flash = math.max(0, v.flash - dt);
+      if (!m.air && (v.x - camX).abs() < 900 && (v.y - camY).abs() < 900) _rustle(v.x, v.y, v.speed);
       if (v.speed > 8) v.walk += dt * _clamp(v.speed / _looks[m.kind]!.normal, .7, 1.7);
       final cx = math.cos(m.facing), sn = math.sin(m.facing);
       if (v.view == 'side' ? cx.abs() < sn.abs() * .8 : cx.abs() <= sn.abs() * 1.25) {
@@ -201,12 +204,19 @@ extension _MobPictures on IslandGame {
       final v = _mv[m];
       if (v == null) continue;
       c.drawLine(Offset(v.x, v.y), Offset(v.x + math.cos(m.facing) * 290, v.y + math.sin(m.facing) * 290), Paint()
-        ..color = Color.fromRGBO(255, 60, 60, .25 + .5 * _clamp(m.aim / 1.5, 0, 1))
+        ..color = Color.fromRGBO(255, 60, 60, .25 + .5 * _clamp(m.aim / (m.kind == MobKind.mage ? 1 : 1.5), 0, 1))
         ..strokeWidth = 2); // it is about to shoot along this line
     }
     for (final s in world.shots) {
       final x = s.x + s.vx * _acc, y = s.y + s.vy * _acc;
-      if (s.glob) {
+      if (s.fire) {
+        final o = Offset(x, y), k = 1 + math.sin(t * 22 + s.vx) * .14;
+        c.drawImageRect(art.glow, const Rect.fromLTWH(0, 0, 128, 128), Rect.fromCircle(center: o, radius: 54 * k), Paint()..blendMode = BlendMode.plus..colorFilter = const ColorFilter.mode(Color(0xbfff5a1f), BlendMode.modulate));
+        c.drawCircle(o, 12 * k, Paint()..color = const Color(0xf2ff4a12));
+        c.drawCircle(o, 8.5 * k, Paint()..color = const Color(0xffff9a2e));
+        c.drawCircle(o - const Offset(1, 1), 4.5 * k, Paint()..color = const Color(0xffffe9a0));
+        if (_r.nextDouble() < .5) _emit(_over, x - s.vx * .04, y - s.vy * .04, _rnd(-18, 18) - s.vx * .13, _rnd(-18, 18) - s.vy * .13, .5, .16, .02, _r.nextBool() ? 0xff7a1a : 0xffc04a, .8);
+      } else if (s.glob) {
         c.drawCircle(Offset(x, y), 9, Paint()..color = const Color(0xff7cb342));
         c.drawCircle(Offset(x - 2, y - 3), 4, Paint()..color = const Color(0xffd4ff8a));
       } else {

@@ -1,11 +1,12 @@
-// What you keep between runs on this phone: diamonds, the classes you own and how far each one has come.
+// What you keep on this phone: diamonds, the classes you own, how far each one has come, your longest run and one saved game.
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'sim/world.dart';
 
 class Profile extends ChangeNotifier {
-  int gems = 0;
+  int gems = 0, best = 0; // best: the most days survived
+  Map<String, dynamic>? saved; // the game to go on with
   final Set<String> owned = {};
   final Map<String, int> xp = {};
   String last = classes.first.id;
@@ -24,7 +25,10 @@ class Profile extends ChangeNotifier {
         p.owned.addAll((m['owned'] as List).cast<String>());
         p.xp.addAll((m['xp'] as Map).cast<String, int>());
         p.last = classById(m['last'] as String).id;
+        p.best = m['best'] as int? ?? 0;
       }
+      final g = s.getString('game');
+      if (g != null) p.saved = jsonDecode(g) as Map<String, dynamic>;
     } catch (e) {
       debugPrint('Profile: $e');
     }
@@ -32,7 +36,7 @@ class Profile extends ChangeNotifier {
   }
 
   void _save() {
-    _store?.setString('profile', jsonEncode({'gems': gems, 'owned': [...owned], 'xp': xp, 'last': last}));
+    _store?.setString('profile', jsonEncode({'gems': gems, 'owned': [...owned], 'xp': xp, 'last': last, 'best': best}));
     notifyListeners();
   }
 
@@ -52,9 +56,20 @@ class Profile extends ChangeNotifier {
     _save();
   }
 
-  void add(String cls, int moreGems, int newXp) {
-    if (moreGems == 0 && newXp == (xp[cls] ?? 0)) return;
+  void saveGame(Map<String, dynamic> g) {
+    saved = g;
+    _store?.setString('game', jsonEncode(g));
+  }
+
+  void dropSave() {
+    saved = null;
+    _store?.remove('game');
+  }
+
+  void add(String cls, int moreGems, int newXp, [int days = 0]) {
+    if (moreGems == 0 && newXp == (xp[cls] ?? 0) && days <= best) return;
     gems += moreGems;
+    best = days > best ? days : best;
     xp[cls] = newXp;
     _save();
   }

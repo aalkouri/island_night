@@ -39,6 +39,17 @@ class _IslandNightAppState extends State<IslandNightApp> {
     Profile.load().then((p) => setState(() => _profile = p));
   }
 
+  void _continue(Profile p) {
+    IslandGame? g;
+    try {
+      g = IslandGame.load(p.saved!, art: _art, sound: _sound, profile: p);
+    } catch (e) {
+      debugPrint('Saved game: $e');
+      p.dropSave(); // it cannot be read
+    }
+    setState(() => _game = g);
+  }
+
   @override
   Widget build(BuildContext context) => WidgetsApp(
         title: 'Island Night',
@@ -47,7 +58,9 @@ class _IslandNightAppState extends State<IslandNightApp> {
         builder: (_, _) {
           final p = _profile, g = _game;
           if (p == null) return const ColoredBox(color: Color(0xff0d2a40));
-          if (g == null) return ClassPicker(profile: p, onPlay: (c) => setState(() => _game = IslandGame(art: _art, sound: _sound, cls: c, profile: p)));
+          if (g == null) {
+            return ClassPicker(profile: p, onPlay: (c) => setState(() => _game = IslandGame(art: _art, sound: _sound, cls: c, profile: p)), onContinue: () => _continue(p));
+          }
           return GameScreen(key: ObjectKey(g), game: g, onLeave: () => setState(() => _game = null));
         },
       );
@@ -65,7 +78,8 @@ class GameScreen extends StatefulWidget {
 class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   late final IslandGame g = widget.game;
   int? _stick;
-  bool _debug = false, _map = false, _leave = false;
+  bool _debug = false, _map = false, _menu = false, _help = false;
+  String _saved = '';
   int? _aimer;
   Offset _aimAt = Offset.zero, _knob = Offset.zero;
 
@@ -85,7 +99,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState s) {
     g.sound?.awake(s == AppLifecycleState.resumed || s == AppLifecycleState.inactive);
     if (s == AppLifecycleState.resumed) return;
-    g.bank();
+    g.save();
     _stick = _aimer = null; // a call or a swipe home must not leave you walking
     g.releaseAll();
   }
@@ -108,6 +122,50 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       _knob = Offset.zero;
     });
   }
+
+  /// The menu stops the game while it is open.
+  void _openMenu(bool on) {
+    _letGo();
+    on ? g.pauseEngine() : g.resumeEngine();
+    setState(() {
+      _menu = on;
+      _help = false;
+      _saved = '';
+    });
+  }
+
+  Widget _pause() => Sheet(title: 'Menu', onClose: () => _openMenu(false), children: [
+        Btn('Resume', () => _openMenu(false), pad: const EdgeInsets.symmetric(vertical: 12)),
+        const SizedBox(height: 10),
+        if (g.profile != null) ...[
+          Btn('💾 Save game', () {
+            g.save();
+            setState(() => _saved = g.world.over ? 'This run is over.' : 'Saved. Continue it from the first screen.');
+          }, on: !g.world.over, pad: const EdgeInsets.symmetric(vertical: 12)),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_saved.isEmpty ? 'The game also saves by itself. A new game replaces the saved one, and a lost run is not kept.' : _saved, textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, fontWeight: FontWeight.w500))),
+        ],
+        Btn('🎮 Controls', () => setState(() => _help = !_help), pad: const EdgeInsets.symmetric(vertical: 12)),
+        if (_help)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+                'Left side of the screen: drag to walk, push past the ring to run.\n'
+                'ACT: chop, mine, pick, open, refuel, board a boat.\n'
+                'ATTACK: hold to keep attacking, drag it to aim.\n'
+                '🛠️: craft and build.\n'
+                'Weapon button: tap to change weapon, hold to reload.\n'
+                'Ability button: unlock it first, at the Ability Unlocker trader.\n'
+                'Items next to ATTACK: tap to use one.\n'
+                '🗺️ map, + and − zoom, 🔊 sound.',
+                style: bold.copyWith(fontSize: 13, height: 1.5, fontWeight: FontWeight.w500)),
+          ),
+        const SizedBox(height: 10),
+        Btn(g.profile == null ? 'Leave' : 'Save and leave', () {
+          g.save();
+          g.resumeEngine();
+          widget.onLeave?.call();
+        }, red: true, pad: const EdgeInsets.symmetric(vertical: 12)),
+      ]);
 
   void _endAim(PointerEvent e) {
     if (e.pointer != _aimer) return;
@@ -156,7 +214,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('GAME OVER', style: bold.copyWith(fontSize: 42, letterSpacing: 2, color: const Color(0xffff6b5e))),
             const SizedBox(height: 6),
-            Text('You survived ${h.nights} day${h.nights == 1 ? '' : 's'}', style: bold.copyWith(fontSize: 17)),
+            Text('You survived ${h.nights} day${h.nights == 1 ? '' : 's'}${h.best > 0 ? ' · best ${math.max(h.best, h.nights)}' : ''}', style: bold.copyWith(fontSize: 17)),
             const SizedBox(height: 16),
             Container(
               width: 340,
@@ -261,14 +319,14 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       Positioned(
         right: pad.right + 42,
         bottom: pad.bottom + 224,
-        child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.ability.isEmpty ? const SizedBox.shrink() : _round(h.abilityCd > 0 ? '${h.abilityCd.ceil()}' : h.ability, g.useAbility, on: h.abilityCd <= 0)),
+        child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.ability.isEmpty ? const SizedBox.shrink() : _round(h.locked ? '🔒' : h.abilityCd > 0 ? '${h.abilityCd.ceil()}' : h.ability, g.useAbility, on: !h.locked && h.abilityCd <= 0)),
       ),
       Positioned(
         right: pad.right + 120,
         bottom: pad.bottom + 216,
         child: ValueListenableBuilder(
             valueListenable: g.hud,
-            builder: (_, h, _) => h.gun.isEmpty || h.placing != null ? const SizedBox.shrink() : _round(h.reloading ? 'reload' : h.gun, () => g.world.nextWeapon(g.me), on: !h.reloading, wide: 78)),
+            builder: (_, h, _) => h.gun.isEmpty || h.placing != null ? const SizedBox.shrink() : _round(h.reloading ? 'reload' : h.gun, () => g.world.nextWeapon(g.me), on: !h.reloading, wide: 78, hold: () => g.world.reload(g.me))),
       ),
       Positioned(
         right: pad.right + 116,
@@ -301,10 +359,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           _small('FPS', () => setState(() => _debug = !_debug)),
           if (widget.onLeave != null) ...[
             const SizedBox(height: 8),
-            _small('🚪', () {
-              _letGo();
-              setState(() => _leave = true);
-            }),
+            _small('☰', () => _openMenu(true)),
           ],
         ]),
       ),
@@ -312,18 +367,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         valueListenable: g.panel,
         builder: (_, p, _) => p == null ? const SizedBox.shrink() : ValueListenableBuilder(valueListenable: g.hud, builder: (_, _, _) => StationMenu(key: ObjectKey(p), g: g, panel: p)),
       ),
-      if (_leave)
-        Sheet(title: 'Leave this game?', onClose: () => setState(() => _leave = false), children: [
-          Text('This island is not saved yet. You keep your diamonds and your level.', style: bold),
-          const SizedBox(height: 14),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-            Btn('Leave', () {
-              g.bank();
-              widget.onLeave?.call();
-            }, red: true),
-            Btn('Keep playing', () => setState(() => _leave = false)),
-          ]),
-        ]),
+      if (_menu) _pause(),
       ValueListenableBuilder(valueListenable: g.fishing, builder: (_, q, _) => q == null ? const SizedBox.shrink() : FishingView(key: ObjectKey(q), g: g, pool: q)),
       if (_map) MapView(world: g.world, me: g.me, explored: g.explored, onClose: () => _openMap(false)),
       ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.over == null ? const SizedBox.shrink() : _gameOver(h)),
@@ -351,8 +395,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             ),
           );
 
-  Widget _round(String s, VoidCallback f, {bool on = true, double wide = 56}) => GestureDetector(
+  Widget _round(String s, VoidCallback f, {bool on = true, double wide = 56, VoidCallback? hold}) => GestureDetector(
         onTap: f,
+        onLongPress: hold,
         child: Container(
           width: wide,
           height: 56,

@@ -205,6 +205,8 @@ final Map<String, void Function(_Mix)> _recipes = {
       m.tone(f: m.rnd(480, 850), f2: m.rnd(900, 1500), dur: .06, gain: .06, when: .28 + i * .08 + m.rnd(0, .03));
     }
   },
+  'clang': (m) => m..noise(type: 'highpass', f: 2600, dur: .12, gain: .3)..tone(f: 1250, f2: 800, dur: .16, type: 'square', gain: .09)..tone(f: 1900, f2: 1500, dur: .1, type: 'triangle', gain: .08),
+  'rustle': (m) => m..noise(f: 1300, f2: 2100, q: .45, dur: .28, gain: .14, attack: .07)..noise(type: 'lowpass', f: 2400, q: .3, dur: .16, gain: .07, attack: .05, when: .08),
   'pop': (m) => m.noise(type: 'highpass', f: 3000, q: .6, dur: .04, gain: .2),
 };
 

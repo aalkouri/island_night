@@ -272,6 +272,140 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await shot('map_islands', s1.x + 70, s1.y + 60, 20);
   });
+  testWidgets('draws cabins, villages, cult camps and the vendor; saves and goes on', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final code = ['ABCD', 'WXYZ', 'QRST', 'MNPL'].firstWhere((c) => World(c).villages.any((v) => v.cult) && World(c).villages.any((v) => !v.cult));
+    final p = await Profile.load(), key = GlobalKey();
+    final g = IslandGame(code: code, profile: p), w = g.world;
+    var left = false;
+    await tester.runAsync(() async {
+      await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => RepaintBoundary(key: key, child: GameScreen(game: g, onLeave: () => left = true))));
+      for (var i = 0; i < 200 && !g.ready; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await tester.pump();
+      }
+    });
+    Future<void> snap(String name) async {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.takeException(), isNull);
+      final dir = Platform.environment['SHOTS'];
+      if (dir == null) return;
+      await tester.runAsync(() async {
+        final im = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
+        final b = await im.toByteData(format: ui.ImageByteFormat.png);
+        File('$dir/$name.png').writeAsBytesSync(b!.buffer.asUint8List());
+      });
+    }
+
+    Future<void> shot(String name, double x, double y, double clock, {int isl = 0, int frames = 90}) async {
+      g.me
+        ..x = x
+        ..y = y
+        ..isl = isl;
+      w.clock = clock;
+      for (var i = 0; i < frames; i++) {
+        g.me.hp = g.me.maxHp;
+        g.update(1 / 60);
+      }
+      await snap(name);
+    }
+
+    final big = [...w.cabins.where((c) => c.isl == 0)]..sort((a, b) => (b.w * b.h).compareTo(a.w * a.h));
+    g.setZoom(.6);
+    for (final (i, c) in big.take(3).indexed) {
+      await shot('cabin_out$i', c.x, c.y + c.h / 2 + 130, 20);
+      c.gates.first.open = true;
+      final l = w.loot.firstWhere((l) => l.cab == c.id)..open = true;
+      await shot('cabin_in$i', l.cx, l.cy + 24, 20);
+    }
+    await shot('cabin_night', big.first.x, big.first.y, 150);
+    for (final (n, cult) in [('village', false), ('cult', true)]) {
+      final v = w.villages.firstWhere((v) => v.cult == cult);
+      w.mobs.clear();
+      for (var i = 0; i < 4; i++) {
+        w.mobs.add(Mob(9000 + i, [cult ? MobKind.mage : MobKind.archer, cult ? MobKind.zealot : MobKind.villager][i % 2], v.x - 100 + i * 60, v.y - 90, 200, isl: v.isl)..aim = i == 0 ? .9 : 0);
+      }
+      w.shots.add(Shot(v.x + 60, v.y + 60, 10, 0, 0, 9, fire: true));
+      await shot('${n}_day', v.x, v.y + 140, 20, isl: v.isl, frames: 45);
+    }
+    w.mobs.clear();
+    for (final b in ['s', 'd', 'l', 'f']) {
+      final l = w.loot.where((l) => l.cab == 0 && l.b == b).firstOrNull;
+      if (l != null) await shot('spot_$b', l.x, l.y + 60, 20, isl: l.isl);
+    }
+    g.setZoom(.85);
+    w
+      ..night = 3
+      ..clock = 11;
+    for (var i = 0; i < 30; i++) {
+      w.tick(1 / 30);
+      if (w.vendor == null) await shot('vendor0', 0, 120, 11, frames: 2);
+    }
+    for (var i = 0; i < 4000 && w.vendor!.st == VendorState.sailIn; i++) {
+      w.tick(1 / 30);
+      final v = w.vendor!;
+      if (hypot(v.bx - v.sx, v.by - v.sy) < 300) await shot('vendor_boat', v.sx - cos(v.sa) * 100, v.sy - sin(v.sa) * 100, 20, frames: 60);
+    }
+    for (var i = 0; i < 4000 && w.vendor!.st == VendorState.walkIn; i++) {
+      g.me
+        ..x = 0
+        ..y = 120;
+      w.tick(1 / 30);
+    }
+    expect(w.vendor!.st, VendorState.trade);
+    await shot('vendor_camp', w.vendor!.x + 50, w.vendor!.y + 20, 60, frames: 20);
+    // the menu, saving, and going on
+    g.me.bag[DropKind.wood] = 9;
+    await tester.tap(find.text('☰'));
+    await tester.pump();
+    await tester.tap(find.text('🎮 Controls'));
+    await snap('menu_pause');
+    expect(g.paused, isTrue);
+    await tester.tap(find.text('💾 Save game'));
+    await tester.pump();
+    await tester.tap(find.text('✕'));
+    await tester.pump();
+    expect(g.paused, isFalse);
+    await tester.tap(find.text('☰'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save and leave'));
+    await tester.pump();
+    await tester.tap(find.text('Save and leave'));
+    expect(left, isTrue);
+    var q = await Profile.load();
+    expect(q.saved!['day'], 3);
+    var plays = 0, goes = 0;
+    await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => RepaintBoundary(key: key, child: ClassPicker(profile: q, onPlay: (_) => plays++, onContinue: () => goes++))));
+    await snap('picker_saved');
+    await tester.tap(find.textContaining('Continue:'));
+    expect(goes, 1);
+    await tester.tap(find.text('NEW GAME'));
+    await tester.pump();
+    await snap('picker_sure');
+    expect(plays, 0);
+    await tester.tap(find.text('New game'));
+    expect(plays, 1);
+    final again = IslandGame.load(q.saved!, profile: q);
+    expect([again.world.code, again.world.night, again.me.bag[DropKind.wood], again.me.cls.id], [code, 3, 9, g.me.cls.id]);
+    expect(again.explored.cells.length, greaterThan(20));
+    // a lost run is not kept
+    await tester.runAsync(() async {
+      await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => GameScreen(game: again)));
+      for (var i = 0; i < 200 && !again.ready; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await tester.pump();
+      }
+    });
+    again.world.hurt(again.me, 9999);
+    for (var i = 0; i < 30; i++) {
+      again.update(1 / 60);
+    }
+    q = await Profile.load();
+    expect([q.saved, q.best], [null, 3]);
+  });
   testWidgets('choosing a class, unlocking one, and what a run leaves behind', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1200, 2400);

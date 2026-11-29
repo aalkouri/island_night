@@ -3,7 +3,7 @@ part of 'world.dart';
 
 /// What can be put up in or near the camp.
 enum StructKind {
-  bench(30, 0), chest(26, 0), pot(24, 0), smelter(30, 0), wall(24, 150), gate(52, 50), spike(30, 120), trap(18, 0);
+  bench(30, 0), chest(26, 0), pot(24, 0), smelter(30, 0), wall(24, 150), gate(52, 50), spike(30, 120), trap(18, 0), cwall(11, 0);
 
   const StructKind(this.r, this.hp);
   final double r, hp;
@@ -14,12 +14,18 @@ enum StructKind {
 }
 
 class Struct {
-  Struct(this.id, this.kind, this.x, this.y, {this.mat = '', double? hp, this.rot = 0})
+  Struct(this.id, this.kind, this.x, this.y, {this.mat = '', double? hp, this.rot = 0, double? len, double? rad, this.cab, this.side = 0})
       : hp = hp ?? kind.hp,
-        maxHp = hp ?? kind.hp;
+        maxHp = hp ?? kind.hp,
+        len = len ?? (kind == StructKind.gate ? 52 : 0),
+        rad = rad ?? (kind == StructKind.gate ? 12 : kind.r);
   final int id;
   final StructKind kind;
-  final String mat; // '' wood, 'r' rock, 'm' metal
+  final String mat; // '' wood, 'r' rock, 'm' metal, 'c' a cabin's door
+  final double len, rad; // its solid body: a bar this long each way from its middle (0: round), this thick each way
+  final Cabin? cab; // the cabin whose door this is,
+  final int side; // and on which side of it
+  bool broken = false; // a smashed cabin door hangs open until morning
   final double x, y, maxHp;
   final int rot; // eighths of a turn
   double hp, hurtT = 0;
@@ -29,17 +35,17 @@ class Struct {
   double progress = 0;
 
   bool get solid => !kind.flat && !(kind == StructKind.gate && open);
-  bool get blocks => kind == StructKind.wall || (kind == StructKind.gate && !open);
+  bool get blocks => kind == StructKind.wall || kind == StructKind.cwall || (kind == StructKind.gate && !open);
 
-  /// The nearest point of its solid body, and how wide that is. A gate is a 104-long bar; the rest are round.
+  /// The nearest point of its solid body, and how wide that is. A gate is a 104-long bar, a cabin's wall any length; the rest are round.
   (double, double, double) solidAt(double px, double py) {
-    if (kind != StructKind.gate) return (x, y, kind.r);
-    final a = rot * math.pi / 4, ux = math.cos(a), uy = math.sin(a), t = ((px - x) * ux + (py - y) * uy).clamp(-52.0, 52.0);
-    return (x + ux * t, y + uy * t, 12);
+    if (len == 0) return (x, y, rad);
+    final a = rot * math.pi / 4, ux = math.cos(a), uy = math.sin(a), t = ((px - x) * ux + (py - y) * uy).clamp(-len, len);
+    return (x + ux * t, y + uy * t, rad);
   }
 
   bool far(double px, double py) {
-    final e = kind.r + (kind == StructKind.gate ? 152 : 100);
+    final e = math.max(kind.r, rad) + len + 100;
     return (px - x).abs() > e || (py - y).abs() > e;
   }
 }
@@ -133,6 +139,7 @@ extension Crafting on World {
     if (k == null) return null;
     final (x, y) = placeSpot(p);
     final d = hypot(x - f.x, y - f.y), ring = f.ring;
+    if (cabinAt(x, y, k.r + 20) != null) return 'There is a cabin in the way.';
     if (d < k.fireClear) return 'Too close to the fire.';
     if (k.station && d > ring) return 'Stand inside the fire ring, facing a free spot.';
     if (!k.station && d > ring + 200) return 'Walls go in or just outside the camp.';
@@ -284,17 +291,22 @@ extension Crafting on World {
   }
 
   void _hitWall(Struct s, double dmg) {
-    if (s.hp <= 0) return;
+    if (s.kind == StructKind.cwall || s.hp <= 0) return;
     s.hp -= dmg;
     s.hurtT = 2;
-    if (s.hp <= 0) s.dead = true;
+    if (s.hp <= 0 && s.cab != null) {
+      s.hp = 0;
+      s.broken = s.open = true;
+    } else if (s.hp <= 0) {
+      s.dead = true;
+    }
     events.add(WallHitEv(s));
   }
 
   Struct? _gateNear(Player p) {
     Struct? best;
     var bd = 70.0;
-    for (final s in structs) {
+    for (final s in _solidsNear(p.x, p.y)) {
       if (s.kind != StructKind.gate) continue;
       final (qx, qy, _) = s.solidAt(p.x, p.y);
       final d = hypot(p.x - qx, p.y - qy);
@@ -322,7 +334,7 @@ extension Crafting on World {
 
   /// Pushes something of this radius out of every solid structure.
   (double, double) _outOfStructs(double x, double y, double rad) {
-    for (final s in structs) {
+    for (final s in _solidsNear(x, y)) {
       if (!s.solid || s.far(x, y)) continue;
       final (qx, qy, qr) = s.solidAt(x, y);
       final d = hypot(x - qx, y - qy), min = qr + rad;
@@ -341,7 +353,7 @@ extension Crafting on World {
   List<int> _blocked(Player p, List<Struct> walls) {
     final blk = List.filled(_n * _n, -1), ox = p.x - _half * _cell, oy = p.y - _half * _cell;
     for (final (wi, s) in walls.indexed) {
-      final gate = s.kind == StructKind.gate, len = gate ? 52.0 : 0.0, rr = (gate ? 12 : s.kind.r) + 12, e = len + rr;
+      final rr = s.rad + 12, e = s.len + rr;
       final x0 = math.max(0, ((s.x - e - ox) / _cell).floor()), x1 = math.min(_n - 1, ((s.x + e - ox) / _cell).ceil());
       final y0 = math.max(0, ((s.y - e - oy) / _cell).floor()), y1 = math.min(_n - 1, ((s.y + e - oy) / _cell).ceil());
       for (var i = x0; i <= x1; i++) {
@@ -355,16 +367,21 @@ extension Crafting on World {
     return blk;
   }
 
-  List<Struct> _wallsAround(Player p) => [
-        for (final s in structs)
-          if (s.blocks && (s.x - p.x).abs() < _half * _cell + 80 && (s.y - p.y).abs() < _half * _cell + 80) s
+  List<Struct> _wallsAround(Player p, {bool cabins = false}) => [
+        for (final s in cabins ? _solidsNear(p.x, p.y, _half * _cell + 80) : structs)
+          if (s.blocks && (s.x - p.x).abs() < _half * _cell + 80 + s.len && (s.y - p.y).abs() < _half * _cell + 80 + s.len) s
       ];
 
   /// The walls that shut this player in completely, or null. Worked out twice a second.
   List<Struct>? _enclosure(Player p) {
     if (time - p._encAt < .5) return p._enc;
     p._encAt = time;
-    p._enc = null;
+    p._enc = p._encCab = null;
+    final cab = cabinAt(p.x, p.y);
+    if (cab != null && cab.gates.every((g) => !g.open)) {
+      p._encCab = cab; // shut inside a cabin: its doors are what enemies break
+      return p._enc = [...cab.gates];
+    }
     final walls = _wallsAround(p);
     if (walls.length < 3) return null;
     final blk = _blocked(p, walls), seen = List.filled(_n * _n, false), q = [_half * _n + _half], hit = <int>{};
@@ -388,7 +405,7 @@ extension Crafting on World {
   void _pathField(Player p) {
     if (time - p._pathAt < .4) return;
     p._pathAt = time;
-    final walls = _wallsAround(p);
+    final walls = _wallsAround(p, cabins: true);
     if (walls.isEmpty) {
       p._blk = p._dist = null;
       return;
@@ -461,7 +478,7 @@ extension Crafting on World {
     return best;
   }
 
-  Struct? _wallToBreak(double x, double y) => _nearWall(structs.where((s) => s.blocks && s.hp > 0 && (s.x - x).abs() < 500 && (s.y - y).abs() < 500), x, y);
+  Struct? _wallToBreak(double x, double y) => _nearWall(_solidsNear(x, y, 500).where((s) => s.blocks && s.hp > 0 && (s.x - x).abs() < 500 && (s.y - y).abs() < 500), x, y);
 
   /// Keeps count of how long a wall has been in the way; after 5 s the enemy turns on the nearest one for up to 8 s.
   void _stuckBehind(Mob m, bool blocked, double dt) {

@@ -101,6 +101,8 @@ extension Battle on World {
     p.reload = 0;
   }
 
+  void reload(Player p) => _startReload(p);
+
   bool _startReload(Player p) {
     final g = p.gun;
     if (g == null || p.reload > 0 || p.mag[g]! >= g.size || p.bag[g.ammo]! <= 0) return false;
@@ -271,6 +273,10 @@ extension Battle on World {
       for (final m in mobs) {
         if (m.hp <= 0 || m.kind == MobKind.charger || m.air || hypot(m.x - b.x, m.y - b.y) >= (m.kind.prey ? 16 : m.kind.heavy ? 34 : 24)) continue;
         final o = _player(b.owner);
+        if (m.kind == MobKind.zealot && angDiff(math.atan2(-b.vy, -b.vx), m.facing).abs() < 1.9) {
+          events.add(BlockEv(m.x + math.cos(m.facing) * 20, m.y + math.sin(m.facing) * 20)); // its shield stops everything shot at it from the front
+          return true;
+        }
         m.hp = m.kind.prey ? 0 : m.hp - b.dmg;
         if (m.kind.beast) {
           m.state = 1;

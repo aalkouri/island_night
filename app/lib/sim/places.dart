@@ -30,10 +30,11 @@ List<Res> islandRes(Island i, int idx, String code) {
 
 /// A spot worth visiting: there may be a chest (tier 1 small, 2 silver, 3 golden) and a trader (1-5) next to it.
 class Loot {
-  Loot(this.id, this.isl, this.x, this.y, this.b, this.seed, this.tier, this.cx, this.cy, this.tx, this.ty);
-  final int id, isl, seed, tier;
-  final double x, y, cx, cy, tx, ty;
-  final String b;
+  Loot(this.id, this.isl, this.x, this.y, this.b, this.seed, this.tier, this.cx, this.cy, this.tx, this.ty, {this.cab = 0, this.kind = 'chest'});
+  final int id, isl, seed, tier, cab; // cab: the cabin it is in
+  final double x, y, cx, cy;
+  double tx, ty; // (the travelling vendor's stall moves with him)
+  final String b, kind; // chest, or a cabin's cabinet, barrel, crate, shelf
   int trader = 0, twin = 0;
   bool open = false;
 }
@@ -149,7 +150,8 @@ extension Places on World {
     for (final l in loot) {
       if (l.trader > 0 && hypot(p.x - l.tx, p.y - l.ty) < 100) return l;
     }
-    return null;
+    final v = vendor?.stall;
+    return v != null && v.trader > 0 && hypot(p.x - v.tx, p.y - v.ty) < 100 ? v : null;
   }
 
   bool nearTrader(Player p, Loot l) => l.trader > 0 && hypot(p.x - l.tx, p.y - l.ty) < 150;
@@ -164,6 +166,22 @@ extension Places on World {
       got.add('+$n ${k.emoji}');
     }
 
+    if (l.kind != 'chest') {
+      // cabin furniture: scrap, and often something better
+      give(DropKind.scrap, r2(2, 5));
+      final q = _rnd.nextDouble();
+      if (q < .3) {
+        give(DropKind.gold, r2(1, 2));
+      } else if (q < .5) {
+        give(DropKind.pelt, 1);
+      }
+      if (_rnd.nextDouble() < .04) {
+        _award(p, 1, 'chest');
+        got.add('+1 💎');
+      }
+      if (_rnd.nextDouble() < .35) _rnd.nextDouble() < .6 ? give(DropKind.ammoP, r2(6, 12)) : give(DropKind.ammoR, r2(3, 5));
+      return _opened(p, l, '${l.kind[0].toUpperCase()}${l.kind.substring(1)}', got);
+    }
     give(DropKind.scrap, t == 1 ? r2(2, 4) : t == 2 ? r2(5, 8) : r2(9, 14));
     if (t >= 2) give(DropKind.gold, t == 2 ? r2(1, 2) : r2(3, 5));
     final gems = t == 3 ? r2(2, 4) : t == 2 && _rnd.nextDouble() < .3 ? 1 : 0;
@@ -175,10 +193,14 @@ extension Places on World {
       final m = t == 3 ? 2 : 1;
       _rnd.nextDouble() < .6 ? give(DropKind.ammoP, r2(6, 12) * m) : give(DropKind.ammoR, r2(3, 5) * m);
     }
+    _opened(p, l, '${['', 'Small', 'Silver', 'Golden'][t]} chest', got);
+  }
+
+  void _opened(Player p, Loot l, String name, List<String> got) {
     l.open = true;
     scrapFound = true;
     events.add(LootEv(l));
-    events.add(ToastEv('${['', 'Small', 'Silver', 'Golden'][t]} chest: ${got.isEmpty ? 'your bag is full' : got.join('  ')}', p.id));
+    events.add(ToastEv('$name: ${got.isEmpty ? 'your bag is full' : got.join('  ')}', p.id));
   }
 
   /// What this trader offers this player. The Ability Unlocker only has the ability of the class being played.

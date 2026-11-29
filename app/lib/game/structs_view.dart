@@ -5,7 +5,7 @@ const _structArt = {
   // picture, width on screen, how far below its middle it ends
   StructKind.bench: ('bench', 72.0, 10.0), StructKind.chest: ('chest', 58.0, 8.0), StructKind.pot: ('pot', 56.0, 8.0), StructKind.smelter: ('smelter', 62.0, 10.0), StructKind.spike: ('spike_trap', 56.0, 14.0),
 };
-const _tints = {'r': Color(0xffa3a9b3), 'm': Color(0xff86aacb)};
+const _tints = {'r': Color(0xffa3a9b3), 'm': Color(0xff86aacb), 'c': Color(0xffb08a62)};
 
 extension _StructPictures on IslandGame {
   void _structPic(Canvas c, StructKind k, String mat, int rot, bool open, [Color? tint]) {
@@ -44,6 +44,7 @@ extension _StructPictures on IslandGame {
 
   void _drawStruct(Canvas c, Struct s) {
     c.save();
+    if (s.kind == StructKind.cwall) return c.restore();
     c.translate(s.x + (s.hurtT > 1.75 ? math.sin(t * 70) * 1.5 : 0), s.y);
     _structPic(c, s.kind, s.mat, s.rot, s.open);
     c.restore();
@@ -56,7 +57,7 @@ extension _StructPictures on IslandGame {
       c.restore();
     }
     if (s.queue > 0) _bar(c, s.x, s.y - 52, 40, s.progress / smeltSec, const Color(0xffffb74d));
-    if (s.hurtT > 0 && s.hp < s.maxHp) _bar(c, s.x, s.y - 34, 34, s.hp / s.maxHp, const Color(0xffffb74d));
+    if (s.hurtT > 0 && s.hp > 0 && s.hp < s.maxHp) _bar(c, s.x, s.y - 34, 34, s.hp / s.maxHp, const Color(0xffffb74d));
   }
 
   void _bar(Canvas c, double x, double y, double w, double f, Color col) {

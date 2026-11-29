@@ -4,7 +4,7 @@ part of 'world.dart';
 
 enum MobKind {
   alien('Aliens', '👾', 3), spitter('Spitters', '🤢', 6), brute('Brutes', '👹', 10), charger('Chargers', '🐕', 12),
-  villager('Villagers', '🗡️', 5), archer('Villager archers', '🏹', 5),
+  villager('Villagers', '🗡️', 5), archer('Villager archers', '🏹', 5), mage('Cult mages', '🔥', 12), zealot('Zealots', '🛡️', 22),
   wolf('Wolves', '🐺', 4), boar('Boars', '🐗', 6), rabbit('Rabbits', '🐇', 1), penguin('Penguins', '🐧', 1),
   alpha('Alpha wolves', '🐺', 14), bear('Bears', '🐻', 40), mammoth('Mammoths', '🦣', 80), golem('Lava golems', '🗿', 25), imp('Lava imps', '😈', 5), vulture('Vultures', '🦅', 8),
   scorpion('Scorpions', '🦂', 1), salamander('Salamanders', '🦎', 1);
@@ -13,7 +13,8 @@ enum MobKind {
   final String title, emoji;
   final int xp;
   bool get night => index <= charger.index; // born of the night: kept out by firelight, gone at dawn
-  bool get raider => this == villager || this == archer;
+  bool get raider => this == villager || this == archer || this == mage || this == zealot; // people: they do not burn at dawn
+  bool get shoots => this == archer || this == mage;
   bool get beast => _beasts.containsKey(this); // hunts anyone who comes close
   bool get animal => beast || this == vulture;
   bool get prey => _preys.containsKey(this);
@@ -51,7 +52,9 @@ class Mob {
   bool air = false; // flying: cannot be hit
   double x, y, hp, facing = 0, cd = 0, bite = 0, aim = 0, shotCd = 0, spikeT = 0, trapT = 0, blockT = 0, wallT = 0;
   Struct? wall; // the one it is breaking
-  double get rad => kind == MobKind.charger ? 36 : kind.heavy ? 26 : 12;
+  Village? village; // where it lives (none: raiders)
+  bool chase = false;
+  double get rad => kind == MobKind.charger ? 36 : kind.heavy ? 26 : kind == MobKind.zealot ? 15 : 12;
   double hx, hy;
   final double maxHp, speed, dmg, reach, stop, atkCd;
   int state = 0; // beasts: 0 roaming, 1 chasing, 2 running home
@@ -61,9 +64,10 @@ class Mob {
 }
 
 class Shot {
-  Shot(this.x, this.y, this.vx, this.vy, this.dmg, this.ttl, {this.glob = false});
+  Shot(this.x, this.y, this.vx, this.vy, this.dmg, this.ttl, {this.glob = false, this.fire = false});
   double x, y, vx, vy, ttl, lastD = 0;
   final double dmg;
+  final bool fire; // a mage's fireball
   final bool glob; // a spitter's slow ball of acid: bends toward you once when it gets close
   int homing = 0;
 }
@@ -123,6 +127,7 @@ extension Creatures on World {
         if (players.any((p) => hypot(p.x - s.x, p.y - s.y) < s.r * shapeMax + 2600 && hypot(p.x - s.x, p.y - s.y) - edgeRat(s, p.x, p.y) < 2600)) i
     };
     final gone = _stocked.difference(_active);
+    _leaveVillages();
     if (gone.isNotEmpty) {
       mobs.removeWhere((m) => gone.contains(m.isl) && (m.kind.animal || m.kind.prey));
       _stocked.removeAll(gone);
@@ -154,6 +159,7 @@ extension Creatures on World {
         if (i > 0 && _has(i, 'd')) _stock(i, MobKind.vulture, _scale(i, 4), first, 900);
       }
     }
+    if (beast) _fillVillages();
     if (prey && beast) _stocked.addAll(_active);
     for (final m in mobs) {
       if (m.hp <= 0) continue;
@@ -255,7 +261,8 @@ extension Creatures on World {
     for (final p in _up) {
       if (p.isl != a.isl || p.boat != null) continue;
       final d = hypot(p.x - a.x, p.y - a.y), e = _enclosure(p);
-      if (e != null) {
+      if (a.village != null && d > (a.chase ? 800 : 420)) continue; // at home they only notice you up close, and give up a long chase
+      if (e != null && !(p._encCab?.inside(a.x, a.y, 10) ?? false)) {
         if (d < sealedD) {
           sealedD = d;
           sealed = e;
@@ -267,14 +274,18 @@ extension Creatures on World {
     }
     if (tgt == null && sealed != null) wall = _nearWall(sealed, a.x, a.y);
     if (tgt != null) wall = _busyWall(a, dt);
-    final (wx, wy, wr) = wall?.solidAt(a.x, a.y) ?? (0.0, 0.0, 0.0);
-    final has = tgt != null || wall != null;
+    var (wx, wy, wr) = wall?.solidAt(a.x, a.y) ?? (0.0, 0.0, 0.0);
+    final round = wall == null || tgt != null ? null : _round(wall, a.x, a.y); // shut in a cabin: round its walls to the door first
+    if (round != null) (wx, wy) = round;
+    final has = tgt != null || wall != null, home = a.village;
+    if (home != null) a.chase = has;
     var slow = 0.0;
     for (final p in _up) {
       if (p.cls.slow > slow && hypot(p.x - a.x, p.y - a.y) < 110) slow = p.cls.slow;
     }
     a.slowT = math.max(0, a.slowT - dt);
-    final sp = a.speed * (1 - slow) * (a.slowT > 0 ? .45 : 1), tx = wall != null ? wx : tgt?.x ?? 0, ty = wall != null ? wy : tgt?.y ?? 0, d = math.max(1.0, hypot(tx - a.x, ty - a.y));
+    final sp = a.speed * (1 - slow) * (a.slowT > 0 ? .45 : 1) * (home != null && !has ? .6 : 1);
+    final tx = wall != null ? wx : tgt?.x ?? home?.x ?? islands[a.isl].x, ty = wall != null ? wy : tgt?.y ?? home?.y ?? islands[a.isl].y, d = math.max(1.0, hypot(tx - a.x, ty - a.y));
     if (has) a.facing = math.atan2(ty - a.y, tx - a.x);
     var mx = (tx - a.x) / d, my = (ty - a.y) / d;
     final lit = a.kind.night ? litAt(a.x, a.y, 70) : null;
@@ -307,20 +318,21 @@ extension Creatures on World {
       shots.add(Shot(a.x, a.y, math.cos(a.facing) * 150, math.sin(a.facing) * 150, 12 + math.min(12, (night - 16) * .5), 4.5, glob: true));
     }
     var stay = false;
-    if (a.kind == MobKind.archer) {
+    if (a.kind.shoots) {
+      final mage = a.kind == MobKind.mage, v = mage ? 230 : 520;
       if (a.shotCd > 0) a.shotCd -= dt;
-      if (has && !blocked && d <= 290 && a.shotCd <= 0) {
+      if (has && !blocked && d <= (mage ? 380 : 290) && a.shotCd <= 0) {
         stay = true;
-        if ((a.aim += dt) >= 1.5) {
-          shots.add(Shot(a.x, a.y, math.cos(a.facing) * 520, math.sin(a.facing) * 520, a.dmg, 1.3));
+        if ((a.aim += dt) >= (mage ? 1 : 1.5)) {
+          shots.add(Shot(a.x, a.y, math.cos(a.facing) * v, math.sin(a.facing) * v, a.dmg, mage ? 2.6 : 1.3, fire: mage));
           a.aim = 0;
-          a.shotCd = 2.6;
+          a.shotCd = mage ? 2.4 : 2.6;
         }
       } else {
         a.aim = 0;
       }
     }
-    if (!stay && (blocked || d > a.stop)) {
+    if (!stay && (blocked || d > (home != null && !has ? 90 : a.stop))) {
       a.x += mx * sp * dt;
       a.y += my * sp * dt;
     }
@@ -336,7 +348,7 @@ extension Creatures on World {
       }
     }
     if (wall != null) {
-      if (a.kind != MobKind.archer && hypot(wx - a.x, wy - a.y) - wr < a.reach + a.rad && a.cd <= 0) {
+      if (a.kind != MobKind.archer && round == null && hypot(wx - a.x, wy - a.y) - wr < a.reach + a.rad && a.cd <= 0) {
         a.cd = a.atkCd;
         a.bite = .25;
         _hitWall(wall, a.dmg);
@@ -384,7 +396,7 @@ extension Creatures on World {
       w.x += w.vx * dt;
       w.y += w.vy * dt;
       if ((w.ttl -= dt) <= 0) return true;
-      for (final s in structs) {
+      for (final s in _solidsNear(w.x, w.y)) {
         if (!s.solid || s.far(w.x, w.y)) continue;
         final (qx, qy, qr) = s.solidAt(w.x, w.y);
         if (hypot(w.x - qx, w.y - qy) >= qr) continue;
@@ -392,7 +404,7 @@ extension Creatures on World {
         return true;
       }
       for (final p in _up) {
-        if (hypot(p.x - w.x, p.y - w.y) < 18) {
+        if (p.boat == null && hypot(p.x - w.x, p.y - w.y) < 18) {
           hurt(p, w.dmg);
           return true;
         }
@@ -658,8 +670,11 @@ extension Creatures on World {
         if (w.state != 1) events.add(GrowlEv(w.x, w.y));
         w.state = 1;
         w.target = tg.id;
-        final enc = _enclosure(tg), wall = enc != null ? _nearWall(enc, w.x, w.y) : _busyWall(w, dt); // walled in: go for the nearest wall
-        final (tx, ty, tr) = wall?.solidAt(w.x, w.y) ?? (tg.x, tg.y, 0.0);
+        final e = _enclosure(tg), enc = e != null && (tg._encCab?.inside(w.x, w.y, 10) ?? false) ? null : e;
+        final wall = enc != null ? _nearWall(enc, w.x, w.y) : _busyWall(w, dt); // walled in: go for the nearest wall
+        var (tx, ty, tr) = wall?.solidAt(w.x, w.y) ?? (tg.x, tg.y, 0.0);
+        final round = enc == null || wall == null ? null : _round(wall, w.x, w.y);
+        if (round != null) (tx, ty) = round;
         final d = math.max(1.0, hypot(tx - w.x, ty - w.y));
         dx = (tx - w.x) / d;
         dy = (ty - w.y) / d;
@@ -671,7 +686,7 @@ extension Creatures on World {
           }
           _stuckBehind(w, blocked, dt);
         }
-        if (d - tr > b.reach) {
+        if (round != null || d - tr > b.reach) {
           spd = b.run;
         } else if (w.cd <= 0) {
           w.cd = b.cd;
