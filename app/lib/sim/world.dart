@@ -1,11 +1,14 @@
 // The game rules, with no drawing code in here: they run on the phone (later: on the host's phone in co-op) and in tests without a screen.
-// Ported from class Room in server.js. So far: the home island, walking and running, gathering, the campfire, day and night,
-// fighting (creatures.dart), and crafting and building (craft.dart).
+// Ported from class Room in server.js: walking and running, gathering, campfires, day and night, fighting (creatures.dart), crafting and
+// building (craft.dart), the outer islands and their traders (places.dart), boats and fish (sea.dart), guns and abilities (abilities.dart).
 import 'dart:math' as math;
 import 'shapes.dart';
+part 'abilities.dart';
 part 'classes.dart';
 part 'craft.dart';
 part 'creatures.dart';
+part 'places.dart';
+part 'sea.dart';
 
 const double daySec = 90, duskSec = 30, nightSec = 60, cycleSec = daySec + duskSec + nightSec;
 const int bagMax = 99, fireMax = 20, dropMax = 160;
@@ -19,18 +22,29 @@ class Sta {
 double campR(int lvl) => lvl <= 5 ? 140.0 + lvl * 40 : 340.0 + (lvl - 5) * 12;
 double fuelMax(int lvl) => lvl <= 5 ? 150.0 + (lvl - 1) * 75 : 450.0 + (lvl - 5) * 40;
 
-/// t tree, p snowy pine, r rock, g gold vein, b berry bush.
+/// A campfire: the one at home, or one you lit on another island.
+class Fire {
+  Fire(this.x, this.y, this.isl, {this.fuel = 150});
+  final double x, y;
+  final int isl;
+  double fuel, slow = 0; // slow: burning half as fast, seconds left
+  int lvl = 1;
+  double get ring => campR(lvl);
+  double get range => fuel > 0 ? campR(lvl) : 0;
+}
+
 enum ResKind {
-  tree(4, 17), pine(8, 15), rock(3, 24), gold(5, 24), bush(1, 0);
+  tree(4, 17), pine(8, 15), cactus(4, 13), rock(3, 24), gold(5, 24), bush(1, 0);
 
   const ResKind(this.hp, this.radius);
   final double hp, radius; // hits to break; how wide the solid base is (0 = walk through)
-  bool get woody => this == tree || this == pine;
+  bool get woody => this == tree || this == pine || this == cactus;
   bool get rocky => this == rock || this == gold;
 }
 
 class Res {
-  Res(this.kind, this.x, this.y) : hp = kind.hp;
+  Res(this.kind, this.x, this.y, [this.isl = 0]) : hp = kind.hp;
+  final int isl;
   ResKind kind;
   final double x, y;
   double hp, regrow = 0;
@@ -38,8 +52,11 @@ class Res {
 
 enum DropKind {
   wood('🪵', 'Wood'), stone('🪨', 'Rocks'), food('🍓', 'Berries'), gold('🥇', 'Gold ore'), meat('🥩', 'Meat'), pelt('🐺', 'Wolf pelt'), scrap('🔩', 'Metal scrap'), diamond('💎', 'Diamond'),
+  apelt('🦺', 'Alpha pelt'), fish1('🐟', 'Common fish'), fish2('🐠', 'Rare fish'), fish3('🐡', 'Legendary fish'), ammoP('🔸', 'Pistol rounds'), ammoR('🔹', 'Rifle rounds'),
   // these go into your 3 slots instead of the bag
-  foot('🐾', "Lucky rabbit's foot"), juice('🧃', 'Berry Juice', 'Heals 40 HP right away.'), steak('🍖', 'Steak Dinner', 'Heals 80 HP right away.'), tea('🍵', 'Berry Tea', '+25% movement speed for 60 seconds.'), trap('🪤', 'Trap');
+  foot('🐾', "Lucky rabbit's foot"), juice('🧃', 'Berry Juice', 'Heals 40 HP right away.'), steak('🍖', 'Steak Dinner', 'Heals 80 HP right away.'), tea('🍵', 'Berry Tea', '+25% movement speed for 60 seconds.'), trap('🪤', 'Trap'),
+  fishc('🍤', 'Grilled Fish', 'Heals 50 HP, and a little more for 15 seconds.'), fishr('🥘', 'Fish Stew', 'Heals you to full, and keeps healing you for 30 seconds.'), fishl('🍣', 'Golden Sashimi', 'You take no damage at all for 10 seconds.'),
+  boat('⛵', 'Boat'), sloop('🚤', 'Sloop'), galleon('🛳️', 'Galleon'), campfire('🔥', 'Campfire');
 
   const DropKind(this.emoji, this.title, [this.about = '']);
   final String emoji, title, about;
@@ -80,7 +97,17 @@ class Player {
   final double maxHp;
   bool tired = false, down = false, _actBefore = false;
   int xp, kills = 0;
-  final Set<String> gear = {}; // axe, pick, spear
+  final Set<String> gear = {}; // axe, pick, spear, sword, rod, pistol, rifle, and armor: ah, al, ab
+  int isl = 0; // the island it stands on, -1 at sea
+  Boat? boat;
+  Pool? fishing;
+  double _fishAt = 0, _burnT = 0;
+  Gun? gun; // in the hand instead of a melee weapon
+  final Map<Gun, int> mag = {for (final g in Gun.values) g: 0};
+  double reload = 0, abilityCd = 0;
+  bool ability = false; // unlocked, for this game
+  final Buffs buffs = Buffs();
+  double get armor => (gear.contains('ah') ? .10 : 0) + (gear.contains('al') ? .12 : 0) + (gear.contains('ab') ? .23 : 0);
   final List<DropKind> slots = [];
   final Map<String, int> gems = {}; // diamonds earned this run, by where they came from: days, kills, finds
   // walls round this player, worked out now and then
@@ -103,7 +130,7 @@ class HurtEv extends Ev { HurtEv(this.player); final int player; }
 class DownEv extends Ev { DownEv(this.player); final int player; }
 class GrowlEv extends Ev { GrowlEv(this.x, this.y); final double x, y; }
 class ChargerEv extends Ev { ChargerEv(this.mob); final Mob mob; }
-class RaidEv extends Ev {}
+class RaidEv extends Ev { RaidEv(this.isl); final int isl; }
 class BuildEv extends Ev { BuildEv(this.x, this.y); final double x, y; }
 class WallHitEv extends Ev { WallHitEv(this.wall); final Struct wall; }
 class StationEv extends Ev { StationEv(this.sound, this.x, this.y); final String sound; final double x, y; }
@@ -111,13 +138,27 @@ class OpenEv extends Ev { OpenEv(this.player, this.station); final int player; f
 class LevelEv extends Ev { LevelEv(this.player, this.level); final int player, level; }
 class TrappedEv extends Ev {}
 class SlamEv extends Ev {}
-class FeedEv extends Ev { FeedEv(this.leveled); final bool leveled; }
-class ToastEv extends Ev { ToastEv(this.text); final String text; }
+class FeedEv extends Ev { FeedEv(this.fire, this.leveled); final Fire fire; final bool leveled; }
+class ToastEv extends Ev { ToastEv(this.text, [this.player = 0]); final String text; final int player; } // player 0: everyone
+class SplashEv extends Ev { SplashEv(this.x, this.y, [this.big = false]); final double x, y; final bool big; }
+class BiteEv extends Ev { BiteEv(this.boat); final Boat boat; }
+class LootEv extends Ev { LootEv(this.loot); final Loot loot; }
+class FishEv extends Ev { FishEv(this.player, this.pool); final int player; final Pool pool; }
+class TradeEv extends Ev { TradeEv(this.player, this.loot); final int player; final Loot loot; }
+class BoomEv extends Ev { BoomEv(this.x, this.y, this.r); final double x, y, r; }
+class AbilityEv extends Ev { AbilityEv(this.player); final int player; }
 
 class World {
   World(this.code) : islands = genIslands(code) {
     _rnd = math.Random(code.hashCode);
     _genHome();
+    for (var i = 1; i < islands.length; i++) {
+      res.addAll(islandRes(islands[i], i, code));
+    }
+    _grid = {};
+    for (final r in res) {
+      _grid.putIfAbsent(cell(r.x, r.y), () => []).add(r);
+    }
   }
 
   final String code;
@@ -129,21 +170,60 @@ class World {
   final List<Mob> mobs = [];
   final List<Shot> shots = [];
   final List<Struct> structs = [];
+  final List<Fire> fires = [Fire(0, 0, 0)]; // the first one is home's
+  late final List<Loot> loot = genLoot(islands, code);
+  late final List<Lava> lava = genLava(islands, code, loot);
+  final List<Boat> boats = [];
+  final List<Shark> sharks = [];
+  final List<Pool> pools = [];
+  final List<Bullet> bullets = [];
+  final List<Turret> turrets = [];
+  final List<Zone> zones = [];
   bool scrapFound = false; // metal recipes show up once anyone has had scrap
   final Map<MobKind, int> kills = {};
   final List<Ev> events = []; // the screen empties this every frame
   late math.Random _rnd;
   late Map<int, List<Res>> _grid;
-  double clock = 0, fuel = 150;
-  int night = 1, fireLvl = 1, _nextId = 1;
-  double _windedAt = -9, _preyT = 0, _beastT = 0;
-  int _chargerNight = 0, _raidNight = 0;
-  bool _stocked = false;
+  double clock = 0;
+  int night = 1, _nextId = 1, _resAt = 0;
+  double _windedAt = -9, _preyT = 0, _beastT = 0, _twinT = 0, _poolT = 2, _activeT = 0;
+  final Map<int, int> _chargerNight = {}, _raidNight = {}; // by island
+  Set<int> _active = {}; // islands with a player close enough to need their animals
+  final Set<int> _stocked = {};
   bool over = false; // everyone is down: the run has ended
   double time = 0;
 
   int get phase => clock < daySec ? 0 : clock < daySec + duskSec ? 1 : 2; // day, dusk, night
-  double get fireRange => fuel > 0 ? campR(fireLvl) : 0;
+  double get fuel => fires.first.fuel;
+  set fuel(double v) => fires.first.fuel = v;
+  double get fireRange => fires.first.range;
+  int get fireLvl => fires.first.lvl;
+  set fireLvl(int v) => fires.first.lvl = v;
+
+  /// The campfire whose ring this is inside of (burning or not).
+  Fire? campAt(double x, double y, [double margin = 0]) {
+    for (final f in fires) {
+      if (hypot(x - f.x, y - f.y) < f.ring + margin) return f;
+    }
+    return null;
+  }
+
+  /// The burning campfire whose light this is in.
+  Fire? litAt(double x, double y, [double margin = 0]) {
+    final f = campAt(x, y, margin);
+    return f != null && f.fuel > 0 ? f : null;
+  }
+
+  Fire? fireNear(double x, double y, [double within = 80]) {
+    Fire? best;
+    for (final f in fires) {
+      final d = hypot(x - f.x, y - f.y);
+      if (d >= within) continue;
+      within = d;
+      best = f;
+    }
+    return best;
+  }
 
   void _genHome() {
     final rnd = seeded('$code#home'); // seeded, so a saved game only needs the code
@@ -160,10 +240,6 @@ class World {
     add(ResKind.tree, 540, campR(fireMax) + 30);
     add(ResKind.rock, 336, 130);
     add(ResKind.bush, 132, 130);
-    _grid = {};
-    for (final r in res) {
-      _grid.putIfAbsent(cell(r.x, r.y), () => []).add(r);
-    }
   }
 
   static const double cellSize = 200;
@@ -213,21 +289,31 @@ class World {
       burn = math.min(burn, p.cls.burn);
     }
     burn *= math.min(2, 1 + 0.03 * math.max(0, night - 1));
-    fuel = math.max(0, fuel - (phase == 0 ? 0.4 : 1) * burn * dt);
-
-    final ring = campR(fireLvl);
-    for (final r in res) {
-      if (r.hp > 0 || (r.regrow -= dt) > 0) continue;
-      if (hypot(r.x, r.y) < ring) {
+    for (final f in fires) {
+      f.fuel = math.max(0, f.fuel - (phase == 0 ? 0.4 : 1) * burn * (f.slow > 0 ? .5 : 1) * dt);
+      f.slow = math.max(0, f.slow - dt);
+    }
+    // what grows back: a thirtieth of everything each step, so a whole round takes a second
+    final from = res.length * _resAt ~/ 30, to = res.length * (_resAt + 1) ~/ 30;
+    _resAt = (_resAt + 1) % 30;
+    for (var i = from; i < to; i++) {
+      final r = res[i];
+      if (r.hp > 0 || (r.regrow -= dt * 30) > 0) continue;
+      if (campAt(r.x, r.y) != null) {
         r.regrow = 0; // nothing grows back inside the campfire's ring
         continue;
       }
       if (r.kind.rocky) r.kind = _rnd.nextDouble() < goldChance ? ResKind.gold : ResKind.rock;
       r.hp = r.kind.hp;
     }
+    _stepBoats(dt);
+    _stepSharks(dt);
+    _stepPools(dt);
+    _stepBattle(dt);
     for (final p in players) {
       _stepPlayer(p, dt);
     }
+    _stepTwins(dt);
     _stepStructs(dt);
     _stepDrops(dt);
     _stepMobs(dt);
@@ -257,6 +343,22 @@ class World {
     final inp = p.input;
     p.actWait -= dt;
     p.hitWait -= dt;
+    p.abilityCd = math.max(0, p.abilityCd - dt);
+    p.buffs.step(dt);
+    _stepReload(p, dt);
+    if (p.boat != null) {
+      // the boat carries you; ACT next to a fish pool fishes, otherwise it gets you out near land
+      p.isl = -1;
+      final edge = inp.act && !p._actBefore;
+      p._actBefore = inp.act;
+      if (!edge) return;
+      final q = p.gear.contains('rod') ? _poolNear(p) : null;
+      q != null ? _castAt(p, q) : _exitBoat(p);
+      return;
+    }
+    final bf = p.buffs;
+    if (bf.regen > 0) p.hp = math.min(p.maxHp, p.hp + 2 * dt);
+    if (bf.regen2 > 0) p.hp = math.min(p.maxHp, p.hp + 5 * dt);
     var dx = inp.dx, dy = inp.dy;
     final m = hypot(dx, dy);
     if (m > 1) {
@@ -264,7 +366,7 @@ class World {
       dy /= m;
     }
     p.tea = math.max(0, p.tea - dt);
-    var spd = p.cls.spd * (p.tea > 0 ? 1.25 : 1);
+    var spd = p.cls.spd * (p.tea > 0 ? 1.25 : 1) * (bf.haste > 0 ? 2 : 1) * (bf.strong ? 1.4 : 1);
     final run = m > 0.1 && !p.tired ? inp.run.clamp(0.0, 1.0) : 0.0;
     if (run > 0 && p.sta > 0) {
       p.sta = math.max(0, p.sta - Sta.drain * run * dt);
@@ -276,8 +378,8 @@ class World {
       }
     } else {
       p.staWait -= dt;
-      final lit = hypot(p.x, p.y) < fireRange;
-      if (p.staWait <= 0) p.sta = math.min(p.staMost, p.sta + Sta.regen * (lit ? 10 * (1 + 0.05 * (fireLvl - 1)) : 1) * dt);
+      final lit = litAt(p.x, p.y);
+      if (p.staWait <= 0) p.sta = math.min(p.staMost, p.sta + Sta.regen * (lit != null ? 10 * (1 + 0.05 * (lit.lvl - 1)) : 1) * dt);
       if (p.tired && p.sta >= Sta.resume * p.staMost) p.tired = false;
     }
     if (p.kt < _stun) {
@@ -303,34 +405,60 @@ class World {
         p.y = r.y + (p.y - r.y) / d * min;
       }
     }
-    final d = hypot(p.x, p.y);
-    if (d > homeR - 30) {
-      p.x *= (homeR - 30) / d;
-      p.y *= (homeR - 30) / d;
+    for (final l in lava) {
+      if (l.isl != p.isl || hypot(p.x - l.x, p.y - l.y) >= l.r - 6) continue;
+      hurt(p, 15 * dt, quiet: true);
+      if (time - p._burnT > 2) {
+        p._burnT = time;
+        events.add(HurtEv(p.id));
+        events.add(ToastEv('🔥 Lava! Get out!', p.id));
+      }
+      if (p.down) return;
+    }
+    // stay on land: only boats go on water
+    if (p.isl < 0 || !inIsland(islands[p.isl], p.x, p.y, 30)) {
+      p.isl = landAt(p.x, p.y);
+      if (p.isl < 0) {
+        final (lx, ly) = landPoint(p.x, p.y);
+        p.x = lx;
+        p.y = ly;
+        p.isl = landAt(p.x, p.y, 0);
+      }
     }
     final edge = inp.act && !p._actBefore;
     p._actBefore = inp.act;
     if (inp.act) _act(p, edge);
-    if (inp.hit && p.hitWait <= 0) _attack(p);
+    if (inp.hit && p.hitWait <= 0 && p.fishing == null) _attack(p);
     if (p.cls.heal > 0) {
       for (final q in players) {
         if (!q.down && hypot(q.x - p.x, q.y - p.y) < 90) q.hp = math.min(q.maxHp, q.hp + p.cls.heal * dt);
       }
     }
     if (p.cls.regen > 0) p.hp = math.min(p.maxHp, p.hp + p.cls.regen * dt);
-    if (p.hp < p.maxHp && hypot(p.x, p.y) < fireRange) p.hp = math.min(p.maxHp, p.hp + 2 * (1 + 0.1 * (fireLvl - 1)) * dt);
+    if (p.hp < p.maxHp) {
+      final lit = litAt(p.x, p.y);
+      if (lit != null) p.hp = math.min(p.maxHp, p.hp + 2 * (1 + 0.1 * (lit.lvl - 1)) * dt);
+    }
   }
 
   /// What ACT would do right now, for the button's label.
   String actLabel(Player p) {
+    if (p.boat != null) return p.gear.contains('rod') && _poolNear(p) != null ? 'FISH' : 'GET OUT';
+    if (_boatNear(p) != null) return 'BOARD';
+    if (_chestNear(p) != null) return 'OPEN';
+    if (_poolNear(p) != null) return 'FISH';
     final g = _gateNear(p);
     if (g != null) return g.open ? 'CLOSE' : 'OPEN';
+    if (_traderNear(p) != null) return 'TRADE';
     final st = _stationNear(p);
     if (st != null) return switch (st.kind) { StructKind.bench => 'CRAFT', StructKind.chest => 'CHEST', StructKind.pot => 'COOK', _ => 'SMELT' };
-    if (hypot(p.x, p.y) < 80) return fuelMax(fireLvl) - fuel > 15 * p.cls.feed * .5 ? 'REFUEL' : fireLvl < fireMax ? 'UPGRADE' : 'ACT';
-    final r = _nearest(p);
-    return r == null ? (inCamp(p.x, p.y) && !hasBench ? 'BUILD' : 'ACT') : r.kind.woody ? 'CHOP' : r.kind.rocky ? 'MINE' : 'PICK';
+    final f = fireNear(p.x, p.y);
+    if (f != null) return fuelMax(f.lvl) - f.fuel > 15 * p.cls.feed * .5 ? 'REFUEL' : f.lvl < fireMax ? 'UPGRADE' : 'ACT';
+    final r = _nearest(p), camp = campAt(p.x, p.y);
+    return r == null ? (camp != null && !benchIn(camp) ? 'BUILD' : _canCast(p) ? 'CAST' : 'ACT') : r.kind.woody ? 'CHOP' : r.kind.rocky ? 'MINE' : 'PICK';
   }
+
+  bool _canCast(Player p) => p.gear.contains('rod') && isWater(p.x + math.cos(p.facing) * 80, p.y + math.sin(p.facing) * 80);
 
   Res? _nearest(Player p) {
     Res? best;
@@ -348,11 +476,30 @@ class World {
 
   void _act(Player p, bool edge) {
     if (edge) {
+      final b = _boatNear(p);
+      if (b != null) return _enterBoat(p, b);
+      final chest = _chestNear(p);
+      if (chest != null) return _openChest(p, chest);
+      final pool = _poolNear(p);
+      if (pool != null) {
+        p.actWait = .6;
+        if (p.gear.contains('rod')) return _castAt(p, pool);
+        events.add(ToastEv('You need a fishing rod. The Fisherman trader sells one.', p.id));
+        return;
+      }
       final g = _gateNear(p);
       if (g != null) {
         g.open = !g.open;
         p.actWait = .3;
         events.add(StationEv('chest', g.x, g.y));
+        return;
+      }
+    }
+    if (edge) {
+      final l = _traderNear(p);
+      if (l != null) {
+        p.actWait = .4;
+        events.add(TradeEv(p.id, l));
         return;
       }
     }
@@ -364,27 +511,42 @@ class World {
       events.add(OpenEv(p.id, st));
       return;
     }
-    if (hypot(p.x, p.y) < 80) {
-      final per = 15 * p.cls.feed, max = fuelMax(fireLvl), need = max - fuel, wood = p.bag[DropKind.wood]!, stone = p.bag[DropKind.stone]!;
+    final f = fireNear(p.x, p.y);
+    if (f != null) {
+      final per = 15 * p.cls.feed, max = fuelMax(f.lvl), need = max - f.fuel, wood = p.bag[DropKind.wood]!, stone = p.bag[DropKind.stone]!;
       if (wood > 0 && need > per * 0.5) {
         final n = math.min(math.min(wood, 5), (need / per).ceil()); // only what the gauge needs, at most 5 per press
-        fuel = math.min(max, fuel + n * per);
+        f.fuel = math.min(max, f.fuel + n * per);
         p.bag[DropKind.wood] = wood - n;
         p.actWait = 0.3;
-        events.add(FeedEv(false));
-      } else if (fireLvl < fireMax && stone >= 10 * fireLvl) {
-        p.bag[DropKind.stone] = stone - 10 * fireLvl;
-        fireLvl++;
+        events.add(FeedEv(f, false));
+      } else if (f.lvl < fireMax && stone >= 10 * f.lvl) {
+        p.bag[DropKind.stone] = stone - 10 * f.lvl;
+        f.lvl++;
         p.actWait = 0.5;
-        events.add(FeedEv(true));
+        events.add(FeedEv(f, true));
       }
       return;
     }
-    final best = _nearest(p);
-    if (best == null && inCamp(p.x, p.y) && !hasBench) {
+    final best = _nearest(p), camp = campAt(p.x, p.y);
+    if (best == null && camp != null && !benchIn(camp)) {
       if (!edge) return;
       p.actWait = .4; // no bench yet: ACT in camp opens the menu to place the first one
       events.add(OpenEv(p.id, null));
+      return;
+    }
+    if (best == null && _canCast(p)) {
+      if (!_spend(p, Sta.bush)) return _winded(p);
+      p.actWait = 1.1;
+      events.add(SwingEv(p.id, p.facing, 'rod'));
+      events.add(SplashEv(p.x + math.cos(p.facing) * 80, p.y + math.sin(p.facing) * 80));
+      if (_rnd.nextBool()) {
+        final n = math.min(math.max(1, jsRound(2 * p.cls.food)), bagMax - p.bag[DropKind.food]!);
+        p.bag[DropKind.food] = p.bag[DropKind.food]! + n;
+        events.add(ToastEv('You reeled in $n 🍓', p.id));
+      } else {
+        events.add(ToastEv('Nothing bites.', p.id));
+      }
       return;
     }
     if (best == null) {
@@ -393,12 +555,7 @@ class World {
       return;
     }
     if (!_spend(p, best.kind == ResKind.bush ? Sta.bush : Sta.swing)) {
-      p.actWait = 0.3;
-      if (time - _windedAt > 1.5) {
-        _windedAt = time;
-        events.add(ToastEv('Out of breath!'));
-      }
-      return;
+      return _winded(p);
     }
     p.actWait = 0.55;
     p.facing = math.atan2(best.y - p.y, best.x - p.x);
@@ -408,17 +565,29 @@ class World {
       events.add(HitEv(best));
       return;
     }
-    best.regrow = 45 + _rnd.nextDouble() * 30;
-    events.add(BreakEv(best, p.x));
-    switch (best.kind) {
+    _break(best, p);
+  }
+
+  void _winded(Player p) {
+    p.actWait = 0.3;
+    if (time - _windedAt <= 1.5) return;
+    _windedAt = time;
+    events.add(ToastEv('Out of breath!', p.id));
+  }
+
+  void _break(Res r, Player p) {
+    r.hp = 0;
+    r.regrow = 45 + _rnd.nextDouble() * 30;
+    events.add(BreakEv(r, p.x));
+    switch (r.kind) {
       case ResKind.gold:
-        _spill(best, DropKind.gold, 1 + _rnd.nextInt(2));
+        _spill(r, DropKind.gold, 1 + _rnd.nextInt(2));
       case ResKind.bush:
-        _spill(best, DropKind.food, math.max(1, jsRound(2 * p.cls.food)));
+        _spill(r, DropKind.food, math.max(1, jsRound(2 * p.cls.food)));
       case ResKind.rock:
-        _spill(best, DropKind.stone, math.max(1, jsRound(3 * p.cls.stone)));
-      case ResKind.tree || ResKind.pine:
-        _spill(best, DropKind.wood, math.max(1, jsRound((best.kind == ResKind.pine ? 12 : 5) * p.cls.wood)));
+        _spill(r, DropKind.stone, math.max(1, jsRound(3 * p.cls.stone)));
+      case ResKind.tree || ResKind.pine || ResKind.cactus:
+        _spill(r, DropKind.wood, math.max(1, jsRound((r.kind == ResKind.pine ? 12 : r.kind == ResKind.cactus ? 8 : 5) * p.cls.wood)));
     }
   }
 
@@ -426,12 +595,7 @@ class World {
   void _spill(Res r, DropKind kind, int n) {
     for (var i = 0; i < n; i++) {
       final a = _rnd.nextDouble() * 6.283, d = 24 + _rnd.nextDouble() * 28;
-      var x = r.x + math.cos(a) * d, y = r.y + math.sin(a) * d;
-      final q = hypot(x, y);
-      if (q > homeR - 40) {
-        x *= (homeR - 40) / q;
-        y *= (homeR - 40) / q;
-      }
+      final (x, y) = _ashore(islands[r.isl], r.x + math.cos(a) * d, r.y + math.sin(a) * d, 40);
       _pending.add(_Pending(kind, x, y, r.kind.woody ? .95 : .5));
     }
   }
@@ -447,7 +611,7 @@ class World {
       for (final p in players) {
         if (p.down || hypot(p.x - d.x, p.y - d.y) >= 30) continue;
         if (d.kind.item) {
-          if (p.slots.length >= slotMax || (d.kind == DropKind.foot && p.slots.contains(DropKind.foot))) continue;
+          if (p.slots.length >= slotCap(p) || (d.kind == DropKind.foot && p.slots.contains(DropKind.foot))) continue;
           p.slots.add(d.kind);
         } else if (d.kind == DropKind.diamond) {
           _award(p, 1, 'finds');

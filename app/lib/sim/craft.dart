@@ -56,7 +56,6 @@ class Recipe {
   bool get turns => build?.turns ?? false;
 }
 
-// (the boat and the campfire for the other islands come with those islands)
 const List<Recipe> recipes = [
   Recipe('bench', 'Crafting Bench', '🛠️', 'Place it in your camp (inside the fire ring) to unlock more recipes.', build: StructKind.bench, wood: 10, stone: 5),
   Recipe('axe', 'Stone Axe', '🪓', 'Trees fall in 3 hits instead of 4.', gear: 'axe', wood: 3, stone: 4),
@@ -69,6 +68,8 @@ const List<Recipe> recipes = [
   Recipe('smelter', 'Smelter', '⚒️', 'Every 5 rocks you put in smelt into 1 metal scrap.', build: StructKind.smelter, max: 1, wood: 10, stone: 25),
   Recipe('rockwall', 'Rock Wall', '🧱', 'Three times as tough as a wood wall.', build: StructKind.wall, mat: 'r', hp: 450, max: 60, stone: 8),
   Recipe('rockgate', 'Rock Gate', '🏰', 'Three times as tough as a wood gate.', build: StructKind.gate, mat: 'r', hp: 150, max: 8, stone: 16),
+  Recipe('boat', 'Boat', '⛵', 'Takes two players across the sea to other islands. It goes into a slot: at the shore, face the sea and tap it.', item: DropKind.boat, wood: 20, scrap: 4),
+  Recipe('campfire', 'Campfire', '🔥', 'Goes into a slot. Tap it to light a fire where you stand on an outer island, away from the shore. One per island. It works just like the fire at home.', item: DropKind.campfire, wood: 25, stone: 10),
   Recipe('spike', 'Spike Strip', '🗡️', 'Hurts anything hostile that runs over it until it wears out. You can walk on it.', build: StructKind.spike, max: 12, scrap: 3),
   Recipe('trap', 'Trap', '🪤', 'Goes into a slot. Tap it to set it down. The Charger is stuck on it for 20 seconds.', item: DropKind.trap, scrap: 2),
   Recipe('metalwall', 'Metal Wall', '⬜', 'Three times as tough as a rock wall.', build: StructKind.wall, mat: 'm', hp: 1350, max: 60, scrap: 4),
@@ -79,6 +80,9 @@ const Map<DropKind, Map<DropKind, int>> foods = {
   DropKind.juice: {DropKind.food: 2},
   DropKind.tea: {DropKind.food: 3},
   DropKind.steak: {DropKind.food: 2, DropKind.meat: 2},
+  DropKind.fishc: {DropKind.fish1: 1},
+  DropKind.fishr: {DropKind.fish2: 1},
+  DropKind.fishl: {DropKind.fish3: 1},
 };
 
 const int slotMax = 3, chestCap = 500, smeltCost = 5, smeltQueue = 5;
@@ -90,8 +94,8 @@ Result _no(String m) => (ok: false, msg: m);
 Result _yes(String m) => (ok: true, msg: m);
 
 extension Crafting on World {
-  bool inCamp(double x, double y) => hypot(x, y) < campR(fireLvl);
-  bool get hasBench => structs.any((s) => s.kind == StructKind.bench && inCamp(s.x, s.y));
+  bool _in(Fire f, double x, double y) => hypot(x - f.x, y - f.y) < f.ring;
+  bool benchIn(Fire f) => structs.any((s) => s.kind == StructKind.bench && _in(f, s.x, s.y));
   bool near(Player p, Struct s) => structs.contains(s) && hypot(p.x - s.x, p.y - s.y) < s.kind.r + reach + 30;
 
   /// How much of something you can use: your bag, then the chests.
@@ -117,8 +121,9 @@ extension Crafting on World {
   /// Why this cannot be built or crafted right now, or null.
   String? problem(Player p, Recipe r) {
     if (p.down) return 'You are down.';
-    final bench = hasBench;
-    if (!inCamp(p.x, p.y)) return 'Stand inside the camp to craft.';
+    final f = campAt(p.x, p.y);
+    if (f == null) return 'Stand inside a camp to craft.';
+    final bench = benchIn(f);
     if (r.id == 'bench' && bench) return 'This camp already has a crafting bench.';
     if (r.id != 'bench' && !bench) return 'Build a crafting bench in this camp first.';
     if (r.scrap > 0 && !scrapFound) return 'Find metal scrap first.';
@@ -127,11 +132,12 @@ extension Crafting on World {
     final k = r.build;
     if (k == null) return null;
     final (x, y) = placeSpot(p);
-    final d = hypot(x, y), ring = campR(fireLvl);
+    final d = hypot(x - f.x, y - f.y), ring = f.ring;
     if (d < k.fireClear) return 'Too close to the fire.';
     if (k.station && d > ring) return 'Stand inside the fire ring, facing a free spot.';
     if (!k.station && d > ring + 200) return 'Walls go in or just outside the camp.';
-    if (structs.where((s) => s.kind == k && s.mat == r.mat && (inCamp(s.x, s.y) || !k.station)).length >= r.max) return 'You have built the maximum number of those.';
+    if (!inIsland(islands[f.isl], x, y, 50)) return 'Too close to the water.';
+    if (structs.where((s) => s.kind == k && s.mat == r.mat && hypot(s.x - f.x, s.y - f.y) < ring + (k.station ? 0 : 200)).length >= r.max) return 'You have built the maximum number of those.';
     for (final s in structs) {
       final wallish = !s.kind.station && s.kind != StructKind.trap;
       final need = k.station && s.kind.station ? 120.0 : k.station || !wallish ? 80.0 : s.kind.r + k.r - 4;
@@ -149,7 +155,7 @@ extension Crafting on World {
       return _yes('${r.name} crafted!');
     }
     if (r.item != null) {
-      if (p.slots.length < slotMax) {
+      if (p.slots.length < slotCap(p)) {
         p.slots.add(r.item!);
         return _yes('${r.name} crafted - it is in your slot.');
       }
@@ -225,7 +231,8 @@ extension Crafting on World {
       case DropKind.foot:
         return _no("Your lucky rabbit's foot. Hold on to it.");
       case DropKind.trap:
-        if (hypot(p.x, p.y) < StructKind.trap.fireClear) return _no('Too close to the fire.');
+        if (p.boat != null) return _no('Not from a boat.');
+        if (fireNear(p.x, p.y, StructKind.trap.fireClear) != null) return _no('Too close to the fire.');
         if (structs.any((s) => s.kind == StructKind.trap && hypot(s.x - p.x, s.y - p.y) < 36)) return _no('There is already a trap here.');
         structs.add(Struct(_nextId++, StructKind.trap, p.x, p.y));
         events.add(BuildEv(p.x, p.y));
@@ -235,11 +242,23 @@ extension Crafting on World {
         p.hp = math.min(p.maxHp, p.hp + 80);
       case DropKind.tea:
         p.tea = 60;
+      case DropKind.fishc:
+        p.hp = math.min(p.maxHp, p.hp + 50);
+        p.buffs.regen = 15;
+      case DropKind.fishr:
+        p.hp = p.maxHp;
+        p.buffs.regen2 = 30;
+      case DropKind.fishl:
+        p.buffs.safe = 10;
+      case DropKind.boat || DropKind.sloop || DropKind.galleon:
+        return _placeBoat(p, i);
+      case DropKind.campfire:
+        return _placeCampfire(p, i);
       default:
         return _no('');
     }
     p.slots.removeAt(i);
-    return _yes(k == DropKind.trap ? 'Trap set.' : k == DropKind.tea ? '${k.title}: +25% speed for a minute' : '${k.title}: healed');
+    return _yes(k == DropKind.trap ? 'Trap set.' : k == DropKind.tea ? '${k.title}: +25% speed for a minute' : k == DropKind.fishl ? '${k.title}: nothing can hurt you for 10 seconds' : '${k.title}: healed');
   }
 
   void _stepStructs(double dt) {
@@ -290,7 +309,8 @@ extension Crafting on World {
   /// The station ACT would open (unless the fire is closer).
   Struct? _stationNear(Player p) {
     Struct? best;
-    var bd = hypot(p.x, p.y) < 80 ? hypot(p.x, p.y) : 1e9;
+    final f = fireNear(p.x, p.y);
+    var bd = f == null ? 1e9 : hypot(p.x - f.x, p.y - f.y);
     for (final s in structs) {
       final d = hypot(p.x - s.x, p.y - s.y);
       if (!s.kind.station || d >= s.kind.r + reach || d >= bd) continue;

@@ -1,6 +1,8 @@
+import 'dart:math' as math;
 import 'package:flame/game.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'fishing.dart';
 import 'game/art.dart';
 import 'game/island_game.dart';
 import 'game/map_view.dart';
@@ -179,7 +181,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                 h.gems.isEmpty
                     ? 'Level ${h.level}'
                     : '💎 ${h.gems.values.reduce((a, b) => a + b)} earned (${[
-                        for (final e in h.gems.entries) '${e.value} ${const {'days': 'for days survived', 'kills': 'for kills', 'finds': 'found'}[e.key]}'
+                        for (final e in h.gems.entries) '${e.value} ${const {'days': 'for days survived', 'kills': 'for kills', 'finds': 'found', 'chest': 'from chests', 'jackpot': 'from Jackpot'}[e.key]}'
                       ].join(', ')})\nLevel ${h.level}',
                 textAlign: TextAlign.center,
                 style: bold.copyWith(fontSize: 16)),
@@ -236,7 +238,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       Positioned(
         right: pad.right + 144,
         bottom: pad.bottom + 28,
-        child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => _slots(h)),
+        child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => _slots(h, math.max(3, (size.width - pad.horizontal - 222) ~/ 56))),
       ),
       Positioned(
         right: pad.right + 38,
@@ -256,6 +258,18 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         ),
       ),
       Positioned(right: pad.right + 24, bottom: pad.bottom + 28, child: _attack()),
+      Positioned(
+        right: pad.right + 42,
+        bottom: pad.bottom + 224,
+        child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.ability.isEmpty ? const SizedBox.shrink() : _round(h.abilityCd > 0 ? '${h.abilityCd.ceil()}' : h.ability, g.useAbility, on: h.abilityCd <= 0)),
+      ),
+      Positioned(
+        right: pad.right + 120,
+        bottom: pad.bottom + 216,
+        child: ValueListenableBuilder(
+            valueListenable: g.hud,
+            builder: (_, h, _) => h.gun.isEmpty || h.placing != null ? const SizedBox.shrink() : _round(h.reloading ? 'reload' : h.gun, () => g.world.nextWeapon(g.me), on: !h.reloading, wide: 78)),
+      ),
       Positioned(
         right: pad.right + 116,
         bottom: pad.bottom + 118,
@@ -310,15 +324,22 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             Btn('Keep playing', () => setState(() => _leave = false)),
           ]),
         ]),
+      ValueListenableBuilder(valueListenable: g.fishing, builder: (_, q, _) => q == null ? const SizedBox.shrink() : FishingView(key: ObjectKey(q), g: g, pool: q)),
       if (_map) MapView(world: g.world, me: g.me, explored: g.explored, onClose: () => _openMap(false)),
       ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.over == null ? const SizedBox.shrink() : _gameOver(h)),
     ]);
   }
 
   /// What you are holding: tap to eat it, drink it or set it down.
-  Widget _slots(Hud h) => Row(mainAxisSize: MainAxisSize.min, children: [
-        for (final (i, k) in h.slots.indexed)
-          GestureDetector(
+  Widget _slots(Hud h, int across) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+        for (var row = (h.slots.length - 1) ~/ across; row >= 0; row--)
+          Padding(
+            padding: EdgeInsets.only(top: 6, right: row == 0 ? 0 : 66), // (the upper rows make room for ACT)
+            child: Row(mainAxisSize: MainAxisSize.min, children: [for (var i = row * across; i < math.min(h.slots.length, (row + 1) * across); i++) _slot(h.slots[i], i)]),
+          ),
+      ]);
+
+  Widget _slot(DropKind k, int i) => GestureDetector(
             onTap: () => g.say(g.world.useSlot(g.me, i)),
             child: Container(
               width: 50,
@@ -328,8 +349,18 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
               decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99ffffff), width: 2)),
               child: Text(k.emoji, style: bold.copyWith(fontSize: 24)),
             ),
-          ),
-      ]);
+          );
+
+  Widget _round(String s, VoidCallback f, {bool on = true, double wide = 56}) => GestureDetector(
+        onTap: f,
+        child: Container(
+          width: wide,
+          height: 56,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), color: Color(on ? 0xb3512da8 : 0xb3333a44), border: Border.all(color: const Color(0x99ffffff), width: 3)),
+          child: Text(s, style: bold.copyWith(fontSize: s.length > 4 ? 13 : 24)),
+        ),
+      );
 
   Widget _placing(Hud h, EdgeInsets pad) => Positioned(
         left: pad.left + 12,
@@ -362,9 +393,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             _chip('${['☀️ Day', '🌇 Dusk', '🌙 Night'][h.phase]} ${h.day} · ${h.secsLeft}s'),
             _chip('🔥 Lv ${h.lvl} · ${h.fuel}/${h.fuelMax}', bar: h.fuel / h.fuelMax),
             _chip('❤️ ${h.hp.ceil()}/${h.maxHp.round()}', bar: h.hp / h.maxHp, col: const Color(0xff66bb6a)),
+            if (h.boat >= 0) _chip('⛵ ${(h.boat * 100).ceil()}%', bar: h.boat, col: const Color(0xff4fc3f7)),
             _chip([
               for (final k in DropKind.values)
-                if (k.index < 3 || (h.bag[k] ?? 0) > 0) '${k.emoji} ${h.bag[k] ?? 0}'
+                if (k.index < 3 || (h.bag[k] ?? 0) > 0 && k != DropKind.ammoP && k != DropKind.ammoR) '${k.emoji} ${h.bag[k] ?? 0}'
             ].join('   ')),
             _chip('⭐ ${h.level}${h.gems.isEmpty ? '' : '   💎 ${h.gems.values.reduce((a, b) => a + b)}'}${h.tea > 0 ? '   🍵 ${h.tea}s' : ''}'),
           ]),

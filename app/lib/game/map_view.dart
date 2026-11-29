@@ -160,7 +160,7 @@ class _MapViewState extends State<MapView> with SingleTickerProviderStateMixin {
             bottom: pad.bottom + 22,
             right: 90,
             child: const IgnorePointer(
-              child: Text('🔥 camp    🟡 you    ·  the fog clears as you explore', style: TextStyle(color: Color(0xe6ffffff), fontSize: 13, fontWeight: FontWeight.w700, decoration: TextDecoration.none, shadows: [Shadow(blurRadius: 3)])),
+              child: Text('🔥 camp   ⛵ boat   🟡 you   ·  the fog clears as you explore', style: TextStyle(color: Color(0xe6ffffff), fontSize: 13, fontWeight: FontWeight.w700, decoration: TextDecoration.none, shadows: [Shadow(blurRadius: 3)])),
             ),
           ),
         ]);
@@ -220,10 +220,20 @@ class _MapPainter extends CustomPainter {
       p.dispose();
     }
 
-    final f = at(0, 0), k = (world.fuel / fuelMax(world.fireLvl)).clamp(0.0, 1.0);
-    icon('🔥', f, 20);
-    c.drawRect(Rect.fromLTWH(f.dx - 18.5, f.dy + 13.5, 37, 9), Paint()..color = const Color(0xcc000000));
-    c.drawRect(Rect.fromLTWH(f.dx - 17, f.dy + 15, 34 * k, 6), Paint()..color = Color(k > .5 ? 0xffffb74d : k > .2 ? 0xffff8f00 : 0xffe53935));
+    for (final l in world.loot) {
+      final d = traders[l.trader];
+      if (d == null || !seen.cells.contains(((l.tx / mapCell).round(), (l.ty / mapCell).round()))) continue;
+      icon(d.emoji, at(l.tx, l.ty), 18);
+    }
+    for (final b in world.boats) {
+      icon(b.kind.emoji, at(b.x, b.y), 18);
+    }
+    for (final fire in world.fires) {
+      final f = at(fire.x, fire.y), k = (fire.fuel / fuelMax(fire.lvl)).clamp(0.0, 1.0);
+      icon('🔥', f, 20);
+      c.drawRect(Rect.fromLTWH(f.dx - 18.5, f.dy + 13.5, 37, 9), Paint()..color = const Color(0xcc000000));
+      c.drawRect(Rect.fromLTWH(f.dx - 17, f.dy + 15, 34 * k, 6), Paint()..color = Color(k > .5 ? 0xffffb74d : k > .2 ? 0xffff8f00 : 0xffe53935));
+    }
     for (final p in world.players) {
       final o = at(p.x, p.y);
       if (p != me) {

@@ -23,6 +23,16 @@ void main() {
       }
     });
   });
+  (j['places'] as Map<String, dynamic>).forEach((code, v) {
+    test('resources, loot, traders and lava of $code', () {
+      final isl = genIslands(code), loot = genLoot(isl, code), lava = genLava(isl, code, loot), res = [for (final (i, s) in isl.indexed) i == 0 ? <Res>[] : islandRes(s, i, code)];
+      expect([for (final r in res) r.length], v['n']);
+      const letter = {ResKind.tree: 't', ResKind.pine: 'p', ResKind.cactus: 'c', ResKind.rock: 'r', ResKind.gold: 'g', ResKind.bush: 'b'};
+      expect([for (final r in res[5]) [letter[r.kind], r.x.toStringAsFixed(3), r.y.toStringAsFixed(3)]], [for (final r in v['five'] as List) [r[0], n(r[1]).toStringAsFixed(3), n(r[2]).toStringAsFixed(3)]]);
+      expect([for (final l in loot) [l.id, l.isl, l.x, l.y, l.b, l.seed, l.tier, l.cx, l.cy, l.trader, l.tx, l.ty, l.twin]], v['loot']);
+      expect([for (final l in lava) [l.isl, l.x, l.y, l.r]], v['lava']);
+    });
+  });
   test('fire levels', () {
     for (var l = 1; l <= fireMax; l++) {
       expect(campR(l), n(j['camp'][l - 1]));

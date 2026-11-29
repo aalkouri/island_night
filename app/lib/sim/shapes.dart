@@ -44,7 +44,10 @@ double edgeR(Island i, double a) => i.r * shapeK(a, i.s);
 double edgeRat(Island i, double x, double y) => edgeR(i, math.atan2(y - i.y, x - i.x));
 
 /// On the island's land (m = margin in from the shore; negative = out into the water).
-bool inIsland(Island i, double x, double y, [double m = 0]) => hypot(x - i.x, y - i.y) < edgeRat(i, x, y) - m;
+bool inIsland(Island i, double x, double y, [double m = 0]) {
+  final d = hypot(x - i.x, y - i.y);
+  return d < i.r * shapeMax - m && d < edgeRat(i, x, y) - m; // (most islands are far off: the first half settles it)
+}
 
 /// The drawn coastline, a little wavier than the walkable one (edgeJ in game.js).
 double drawnEdge(double a, double r, [double s = 0, double ss = 0]) =>

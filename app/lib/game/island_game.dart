@@ -10,7 +10,9 @@ import '../profile.dart';
 import 'art.dart';
 import 'map_view.dart';
 import 'sound.dart';
+part 'land_view.dart';
 part 'mobs_view.dart';
+part 'sea_view.dart';
 part 'structs_view.dart';
 
 double _clamp(double v, double a, double b) => v < a ? a : v > b ? b : v;
@@ -26,6 +28,9 @@ class Hud {
   Map<DropKind, int> bag = const {};
   List<DropKind> slots = const [];
   int level = 1, tea = 0;
+  String ability = '', gun = ''; // emoji, empty without one
+  double abilityCd = 0, boat = -1; // boat: how much is left of it, 0..1
+  bool reloading = false, aboard = false;
   Recipe? placing;
   String? problem; // why it cannot go here
   Map<String, int> gems = const {};
@@ -33,9 +38,10 @@ class Hud {
 
 /// What is open on top of the game: a station's menu, or the crafting menu (station null).
 class Panel {
-  Panel(this.station);
+  Panel(this.station, [this.trader]);
   final Struct? station;
-  bool get crafting => station == null || station!.kind == StructKind.bench;
+  final Loot? trader;
+  bool get crafting => trader == null && (station == null || station!.kind == StructKind.bench);
 }
 
 class _Part {
@@ -80,16 +86,9 @@ class _Text {
 }
 
 class _Who {
-  double px = 0, py = 0, x = 0, y = 0, speed = 0, walk = 0, dust = 0, fall = 0, swingT = -1, swingA = 0;
+  double px = 0, py = 0, x = 0, y = 0, speed = 0, walk = 0, dust = 0, fall = 0, swingT = -1, swingA = 0, reload = 0;
   String view = 'front', tool = '';
   double flip = 1;
-}
-
-class _Decor {
-  _Decor(this.kind, this.x, this.y, this.s, this.rot, this.col);
-  final int kind;
-  final double x, y, s, rot;
-  final Color col;
 }
 
 class _Item {
@@ -118,6 +117,7 @@ class IslandGame extends Game {
   final Profile? profile; // none in tests
   late final Player me = world.addPlayer(cls, profile?.xp[(cls ?? classes.first).id] ?? 0);
   final ValueNotifier<Panel?> panel = ValueNotifier(null);
+  final ValueNotifier<Pool?> fishing = ValueNotifier(null); // reeling in a fish
   final ValueNotifier<Hud> hud = ValueNotifier(Hud());
   final math.Random _r = math.Random();
   bool ready = false;
@@ -151,6 +151,18 @@ class IslandGame extends Game {
 
   void say(Result r) {
     if (r.msg.isNotEmpty) _say(r.msg, 2.5);
+  }
+
+  void reeled(bool caught) {
+    fishing.value = null;
+    final r = world.fishDone(me, caught);
+    if (r.ok) sound?.play('coin');
+    say(r);
+  }
+
+  void useAbility() {
+    if (me.down) return;
+    say(world.useAbility(me));
   }
 
   /// Puts diamonds and experience earned so far into the profile, so that nothing is lost if the app is closed.
@@ -209,12 +221,18 @@ class IslandGame extends Game {
   }
 
   // ---- state of the picture ----
-  double t = 0, camX = 0, camY = 0, zoom = 1, _acc = 0, _shake = 0, _hudT = 0, _fireTick = 0, _smokeTick = 0, _ringR = 0, _toastT = 0;
+  double t = 0, camX = 0, camY = 0, zoom = 1, _acc = 0, _shake = 0, _hudT = 0, _fireTick = 0, _smokeTick = 0, _toastT = 0, _flash = 0, _boltT = 3;
   String _toast = '';
   final Map<Mob, _MobView> _mv = {};
   double _hurt = 0, _downT = 0, _seeT = 0, _popT = 0, _stepT = 0;
   int _phase = -1;
-  bool _litBefore = true;
+  final Set<Fire> _lit = {};
+  final Map<Fire, double> _rings = {};
+  final Map<Object, _Float> _floats = {};
+  final List<_Blast> _blasts = [];
+  final Map<String, TextPainter> _labels = {};
+  final Map<int, _Land> _lands = {};
+  final List<(int, double)> _near = [];
   int _frames = 0;
   double _fpsT = 0, _worst = 0;
   Size _size = Size.zero;
@@ -225,9 +243,7 @@ class IslandGame extends Game {
   final List<_Flyer> _flyers = [];
   final List<_Text> _texts = [];
   final Map<int, _Who> _who = {};
-  final Map<int, List<_Decor>> _decor = {};
-  late final Path _shore, _sand, _grass, _snow;
-  late final Paint _grassP, _sandP, _snowP;
+  late final Paint _grassP, _sandP, _snowP, _basaltP, _desertP;
   late final ui.FragmentShader _water, _light;
   final List<double> _fly = [];
 
@@ -237,10 +253,7 @@ class IslandGame extends Game {
     await art.loadClass(me.cls.id);
     _water = art.water.fragmentShader();
     _light = art.light.fragmentShader();
-    _sandP = Paint()..shader = Art.tile(art.sand);
-    _grassP = Paint()..shader = Art.tile(art.grass);
-    _snowP = Paint()..shader = Art.tile(art.snow);
-    _buildGround();
+    _loadGround();
     final w = _Who()..x = me.x..y = me.y..px = me.x..py = me.y;
     _who[me.id] = w;
     camX = me.x;
@@ -250,48 +263,6 @@ class IslandGame extends Game {
     }
     ready = true;
     artReady?.call();
-  }
-
-  static double _edge(double a) => drawnEdge(a, homeR);
-  static double _grassEdge(double a) => _edge(a) - 55 + 10 * math.sin(5 * a + .7) + 6 * math.sin(11 * a);
-  static Path _poly(double Function(double) f) =>
-      Path()..addPolygon([for (var i = 0; i < 240; i++) Offset(math.cos(i / 240 * tau) * f(i / 240 * tau), math.sin(i / 240 * tau) * f(i / 240 * tau))], true);
-
-  void _buildGround() {
-    _shore = _poly((a) => _edge(a) + 10);
-    _sand = _poly(_edge);
-    _grass = _poly(_grassEdge);
-    // the snow quarter: out along one wavy side, round the shore, back down the other side, round the inner edge
-    final pts = <Offset>[];
-    List<(double, double)> side(double sg) => [
-          for (var d = 300.0; d < homeR + 300; d += 30)
-            if (d >= snowIn(snowA + sg * snowHalf(d)) && d <= _edge(snowA + sg * snowHalf(d)) - 6) (snowA + sg * snowHalf(d), d)
-        ];
-    final r = side(1), l = side(-1);
-    Offset o(double a, double d) => Offset(math.cos(a) * d, math.sin(a) * d);
-    pts.addAll(r.map((e) => o(e.$1, e.$2)));
-    for (var i = 0; i <= 80; i++) {
-      final a = r.last.$1 + (l.last.$1 - r.last.$1) * i / 80;
-      pts.add(o(a, _edge(a) - 6));
-    }
-    pts.addAll(l.reversed.map((e) => o(e.$1, e.$2)));
-    for (var i = 0; i <= 40; i++) {
-      final a = l.first.$1 + (r.first.$1 - l.first.$1) * i / 40;
-      pts.add(o(a, snowIn(a)));
-    }
-    _snow = Path()..addPolygon(pts, true);
-    final rng = mulberry(7);
-    const cols = [Color(0xffffffff), Color(0xffff8aa0), Color(0xffffe066), Color(0xffa0c4ff)];
-    for (var i = 0; i < 3413; i++) {
-      final a = rng() * tau, d = math.sqrt(rng()) * (homeR - 110);
-      if (d < 90) continue;
-      final k = rng(), x = math.cos(a) * d, y = math.sin(a) * d, sn = inSnow(x, y);
-      var kind = k < .6 ? 0 : k < .85 ? 1 : 2;
-      if (sn && kind == 1) kind = 2; // no flowers in the snow
-      final s = .8 + rng() * .6, rot = (rng() - .5) * .4;
-      final col = sn ? (kind == 0 ? const Color(0xffdfe9f2) : const Color(0xffaab6c2)) : kind == 1 ? cols[i % 4] : const Color(0xffffffff);
-      _decor.putIfAbsent(World.cell(x, y), () => []).add(_Decor(kind, x, y, s, rot, col));
-    }
   }
 
   // ---- effects ----
@@ -317,7 +288,14 @@ class IslandGame extends Game {
             w.swingA = angle;
             w.tool = tool;
           }
-          sound?.play('whoosh');
+          final gun = Gun.values.where((g) => g.name == tool).firstOrNull;
+          if (gun == null) {
+            sound?.play('whoosh');
+          } else if (w != null) {
+            sound?.play(gun == Gun.rifle ? 'rifle' : 'shot', w.x - me.x, w.y - me.y);
+            _burst(_over, w.x + math.cos(angle) * 34, w.y - 8 + math.sin(angle) * 34, 5, 0xffd27a, 90, .16);
+            if (player == me.id) _shake = math.max(_shake, gun == Gun.rifle ? .12 : .04);
+          }
         case HitEv(:final res):
           final v = _view(res);
           v.shake = .32;
@@ -375,15 +353,18 @@ class IslandGame extends Game {
             sound?.play('down');
             panel.value = null;
             placing = null;
+            fishing.value = null;
             releaseAll();
           }
         case GrowlEv(:final x, :final y):
           sound?.play('growl', x - me.x, y - me.y);
-        case ChargerEv():
+        case ChargerEv(:final mob):
+          if (mob.isl != me.isl) break;
           sound?.play('roar');
           _shake = math.max(_shake, .4);
           _say('⚠ A CHARGER is hunting! It cannot be killed - stay inside the fire ring until dawn!', 7);
-        case RaidEv():
+        case RaidEv(:final isl):
+          if (isl != me.isl) break;
           sound?.play('horn');
           _say('Villagers are raiding the camp!', 5);
         case SlamEv():
@@ -412,10 +393,46 @@ class IslandGame extends Game {
         case TrappedEv():
           sound?.play('slam');
           _say('The Charger is stuck in a trap!', 4);
-        case FeedEv(:final leveled):
-          sound?.play(leveled ? 'levelup' : 'feed', -me.x, -me.y);
-        case ToastEv(:final text):
-          _say(text, 2);
+        case FeedEv(:final fire, :final leveled):
+          sound?.play(leveled ? 'levelup' : 'feed', fire.x - me.x, fire.y - me.y);
+        case ToastEv(:final text, :final player):
+          if (player == 0 || player == me.id) _say(text, text.length > 30 ? 4 : 2.5);
+        case SplashEv(:final x, :final y, :final big):
+          _splash(x, y, big);
+        case BiteEv(:final boat):
+          _splash(boat.x, boat.y, true);
+          _burst(_under, boat.x, boat.y, 10, 0xc62828, 130, .16);
+          if (me.boat == boat) {
+            sound?.play('slam');
+            _shake = math.max(_shake, .5);
+            _say('🦈 The shark bit the boat!', 2.5);
+          }
+        case LootEv(:final loot):
+          sound?.play('chest', loot.cx - me.x, loot.cy - me.y);
+          sound?.play('coin', loot.cx - me.x, loot.cy - me.y);
+          _burst(_over, loot.cx, loot.cy - 16, 18, 0xffd54f, 150, .14);
+        case FishEv(:final player, :final pool):
+          if (player == me.id) {
+            releaseAll();
+            fishing.value = pool;
+          }
+        case TradeEv(:final player, :final loot):
+          if (player == me.id) {
+            releaseAll();
+            panel.value = Panel(null, loot);
+          }
+        case BoomEv(:final x, :final y, :final r):
+          sound?.play('boom', x - me.x, y - me.y);
+          if (hypot(x - me.x, y - me.y) < 900) _shake = math.max(_shake, .4);
+          _blasts.add(_Blast(x, y, r, const Color(0xffff8a30)));
+          _burst(_over, x, y, 30, 0xff9a3a, r * 2, .3);
+        case AbilityEv(:final player):
+          final w = _who[player];
+          if (w != null) {
+            sound?.play('levelup', w.x - me.x, w.y - me.y);
+            _blasts.add(_Blast(w.x, w.y, 110, const Color(0xff9fd8ff)));
+            _burst(_over, w.x, w.y - 12, 16, 0x9fd8ff, 140, .14);
+          }
       }
     }
     world.events.clear();
@@ -456,24 +473,29 @@ class IslandGame extends Game {
         v.px = v.m.x;
         v.py = v.m.y;
       }
+      _beforeTick();
       world.tick(1 / 30);
     }
     _events();
     final u = _acc * 30;
     _stepMobViews(dt, u);
+    _stepFloats(dt, u);
     for (final p in world.players) {
       final w = _who[p.id]!, ox = w.x, oy = w.y;
       w.x = w.px + (p.x - w.px) * u; // between two steps of the rules, so 60 and 120 Hz screens stay smooth
       w.y = w.py + (p.y - w.py) * u;
       if (dt > 0) w.speed += (hypot(w.x - ox, w.y - oy) / dt - w.speed) * math.min(1, dt * 10);
-      final moving = w.speed > 8;
+      final moving = w.speed > 8 && p.boat == null;
       if (moving) w.walk += dt * _clamp(w.speed / 150, .7, 1.7);
       if (w.swingT >= 0 && (w.swingT += dt) > .42) w.swingT = -1;
-      if (w.speed > 30 && (w.dust -= dt) <= 0) {
+      if (moving && w.speed > 30 && (w.dust -= dt) <= 0) {
         w.dust = .14;
         _emit(_under, w.x, w.y + 8, _rnd(-8, 8), _rnd(-8, 4), .5, .12, .3, 0xd9c79a, .35);
       }
-      if (p == me && w.speed > 30 && (_stepT -= dt) <= 0) {
+      if (w.reload <= 0 && p.reload > 0) sound?.play('reloadStart', p.x - me.x, p.y - me.y);
+      if (w.reload > 0 && p.reload <= 0 && p.gun != null) sound?.play('reloadEnd', p.x - me.x, p.y - me.y);
+      w.reload = p.reload;
+      if (p == me && moving && w.speed > 30 && (_stepT -= dt) <= 0) {
         _stepT = w.speed > 190 ? .22 : .3;
         sound?.play('step');
       }
@@ -507,15 +529,16 @@ class IslandGame extends Game {
         _worst = 0;
         _fpsT = t;
       }
+      final fire = world.fireNear(me.x, me.y, 1500) ?? world.fires.first, gun = me.gun;
       final phEnd = [daySec, daySec + duskSec, cycleSec][world.phase], old = hud.value;
       hud.value = Hud()
         ..fps = old.fps
         ..slowest = old.slowest
         ..act = placing != null ? 'PLACE' : world.actLabel(me)
         ..toast = _toast
-        ..fuel = world.fuel.ceil()
-        ..fuelMax = fuelMax(world.fireLvl).round()
-        ..lvl = world.fireLvl
+        ..fuel = fire.fuel.ceil()
+        ..fuelMax = fuelMax(fire.lvl).round()
+        ..lvl = fire.lvl
         ..day = world.night
         ..phase = world.phase
         ..secsLeft = (phEnd - world.clock).ceil()
@@ -529,11 +552,18 @@ class IslandGame extends Game {
         ..slots = [...me.slots]
         ..level = levelOf(me.xp)
         ..tea = me.tea.ceil()
+        ..ability = me.ability ? me.cls.ability.emoji : ''
+        ..abilityCd = me.abilityCd
+        ..gun = gun == null ? (Gun.values.any((g) => me.gear.contains(g.name)) ? '⚔️' : '') : '${gun.emoji} ${me.mag[gun]}/${me.bag[gun.ammo]}'
+        ..reloading = gun != null && me.reload > 0
+        ..boat = me.boat == null ? -1 : me.boat!.life / me.boat!.def.life
         ..placing = placing
         ..problem = placing == null ? null : world.problem(me, placing!)
         ..gems = Map.of(me.gems);
       final st = panel.value?.station;
       if (st != null && !world.near(me, st)) panel.value = null; // walked away
+      final tr = panel.value?.trader;
+      if (tr != null && !world.nearTrader(me, tr)) panel.value = null;
     }
   }
 
@@ -542,20 +572,25 @@ class IslandGame extends Game {
     if ((_seeT -= dt) <= 0) {
       _seeT = .6;
       explored.visit(me.x, me.y);
-      final reach = math.min(_size.width, _size.height) / math.max(.01, zoom) / 2, off = homeR - hypot(camX, camY), sea = _clamp((reach - off) / math.max(1, reach * .55), 0, 1);
-      sound?.ambience(darkness(world.clock) / .74, sea * sea, world.fuel > 0 ? _clamp(1 - hypot(w.x, w.y) / 520, 0, 1) : 0);
+      final reach = math.min(_size.width, _size.height) / math.max(.01, zoom) / 2, off = -world.nearestShore(camX, camY).$2, sea = _clamp((reach - off) / math.max(1, reach * .55), 0, 1), f = world.fireNear(w.x, w.y, 520);
+      sound?.ambience(darkness(world.clock) / .74, sea * sea, f != null && f.fuel > 0 ? 1 - hypot(w.x - f.x, w.y - f.y) / 520 : 0);
     }
     if (world.phase != _phase) {
       if (_phase >= 0) bank();
       if (_phase >= 0) sound?.play(world.phase == 1 ? 'horn' : world.phase == 2 ? 'night' : 'dawn');
       _phase = world.phase;
     }
-    final lit = world.fuel > 0;
-    if (_litBefore && !lit) sound?.play('fireOut', -w.x, -w.y);
-    _litBefore = lit;
-    if (lit && (_popT -= dt) <= 0) {
+    for (final f in world.fires) {
+      if (f.fuel > 0) {
+        _lit.add(f);
+      } else if (_lit.remove(f)) {
+        sound?.play('fireOut', f.x - w.x, f.y - w.y);
+      }
+    }
+    if ((_popT -= dt) <= 0) {
       _popT = _rnd(.05, .4);
-      if (hypot(w.x, w.y) < 600) sound?.play('pop', -w.x, -w.y);
+      final f = world.fireNear(w.x, w.y, 600);
+      if (f != null && f.fuel > 0) sound?.play('pop', f.x - w.x, f.y - w.y);
     }
   }
 
@@ -569,21 +604,23 @@ class IslandGame extends Game {
         return p.life <= 0;
       });
     }
-    final lit = world.fuel > 0, k = world.fuel / fuelMax(world.fireLvl);
-    if (lit) {
-      _fireTick += dt * (20 + 40 * k);
+    for (final f in world.fires) {
+      final r = _rings[f] ??= f.ring;
+      _rings[f] = r + (f.ring - r) * math.min(1, dt * 2.5);
+    }
+    final fire = world.fireNear(camX, camY, 1300); // (sparks and smoke: two campfires are never in the picture together)
+    if (fire != null) {
+      final lit = fire.fuel > 0;
+      if (lit) _fireTick += dt * (20 + 40 * fire.fuel / fuelMax(fire.lvl));
       while (_fireTick > 1) {
         _fireTick--;
-        _emit(_over, _rnd(-8, 8), -2, _rnd(-14, 14), _rnd(-70, -35), _rnd(.6, 1.3), .08, .01, _r.nextBool() ? 0xffb347 : 0xffe08a, 1, -10);
+        _emit(_over, fire.x + _rnd(-8, 8), fire.y - 2, _rnd(-14, 14), _rnd(-70, -35), _rnd(.6, 1.3), .08, .01, _r.nextBool() ? 0xffb347 : 0xffe08a, 1, -10);
       }
-      final want = campR(world.fireLvl);
-      if (_ringR == 0) _ringR = want;
-      _ringR += (want - _ringR) * math.min(1, dt * 2.5);
-    }
-    _smokeTick += dt * (lit ? 4 : 9);
-    while (_smokeTick > 1) {
-      _smokeTick--;
-      _emit(_under, _rnd(-6, 6), -14, _rnd(-6, 6), _rnd(-26, -14), 2.2, .25, .9, 0x505050, lit ? .22 : .35);
+      _smokeTick += dt * (lit ? 4 : 9);
+      while (_smokeTick > 1) {
+        _smokeTick--;
+        _emit(_under, fire.x + _rnd(-6, 6), fire.y - 14, _rnd(-6, 6), _rnd(-26, -14), 2.2, .25, .9, 0x505050, lit ? .22 : .35);
+      }
     }
     for (final e in _rv.entries) {
       final v = e.value, alive = e.key.hp > 0;
@@ -646,19 +683,9 @@ class IslandGame extends Game {
     final w = _size.width, h = _size.height;
     zoom = math.min(w, h) / 620 * userZoom;
     final sx = _shake > 0 ? _rnd(-1, 1) * _shake * 18 : 0.0, sy = _shake > 0 ? _rnd(-1, 1) * _shake * 18 : 0.0;
-    final hw = w / zoom / 2, hh = h / zoom / 2, full = Offset.zero & _size, camD = hypot(camX, camY);
-    if (camD + hypot(hw, hh) > homeR - 60) {
-      // the sea is only worked out when some of it is on screen
-      _water
-        ..setFloat(0, w)
-        ..setFloat(1, h)
-        ..setFloat(2, camX)
-        ..setFloat(3, camY)
-        ..setFloat(4, zoom)
-        ..setFloat(5, t)
-        ..setFloat(6, homeR);
-      c.drawRect(full, Paint()..shader = _water);
-    }
+    final hw = w / zoom / 2, hh = h / zoom / 2, full = Offset.zero & _size, viewR = hypot(hw, hh);
+    _findNear(viewR);
+    _sea(c, w, h, viewR);
     void cam() {
       c.save();
       c.translate(w / 2 + sx, h / 2 + sy);
@@ -667,16 +694,20 @@ class IslandGame extends Game {
     }
 
     cam();
-    _ground(c, hw, hh, camD);
+    _ground(c, hw, hh, viewR);
+    _drawPools(c, hw, hh);
+    _zones(c);
     _atlas(c, _under, false);
     _entities(c, hw, hh);
     c.restore();
     _night(c, w, h);
     cam();
-    _fire(c);
+    _fires(c, hw, hh);
+    _lavaGlow(c, hw, hh);
     _atlas(c, _over, true);
     _eyes(c, hw, hh);
     _drawShots(c);
+    _drawBullets(c);
     _aimArrow(c);
     _fireflies(c, hw, hh);
     for (final x in _texts) {
@@ -687,51 +718,13 @@ class IslandGame extends Game {
       c.restore();
     }
     c.restore();
+    _stormSky(c);
     if (_hurt > 0 || me.down || me.hp < me.maxHp * .3) {
       final a = math.max(_hurt / .3 * .5, me.down ? .5 : me.hp < me.maxHp * .3 ? .2 + .1 * math.sin(t * 5) : 0.0);
       c.drawRect(full, Paint()..shader = ui.Gradient.radial(full.center, full.longestSide * .6, [const Color(0x00b71c1c), Color.fromRGBO(183, 28, 28, a)], const [.45, 1]));
     }
     _homeArrow(c, w, h);
     _stick(c);
-  }
-
-  void _ground(Canvas c, double hw, double hh, double camD) {
-    final view = Rect.fromCenter(center: Offset(camX, camY), width: hw * 2 + 60, height: hh * 2 + 60), far = camD + hypot(hw, hh) + 60;
-    c.save();
-    c.clipRect(view);
-    if (far < homeR - 120) {
-      c.drawRect(view, _grassP); // well inland: no coastline to cut out
-    } else {
-      c.drawPath(_shore, Paint()..color = const Color(0x809d8c58));
-      c.drawPath(_sand, _sandP);
-      c.drawPath(_grass, _grassP);
-      c.drawPath(_grass, Paint()..style = PaintingStyle.stroke..strokeWidth = 10..color = const Color(0x5925552a));
-    }
-    if (camY - hh < -300) {
-      c.drawPath(_snow, _snowP);
-      c.drawPath(_snow, Paint()..style = PaintingStyle.stroke..strokeWidth = 12..color = const Color(0x59ffffff));
-    }
-    c.restore();
-    c.drawCircle(Offset.zero, 78, Paint()..color = const Color(0x805e4526));
-    c.drawCircle(Offset.zero, 46, Paint()..color = const Color(0x8c3d2c17));
-    // grass tufts, flowers and pebbles: one batch per kind
-    final tr = [<RSTransform>[], <RSTransform>[], <RSTransform>[]], cl = [<Color>[], <Color>[], <Color>[]];
-    final imgs = [art.tuft, art.flower, art.pebble];
-    final rx = (hw / World.cellSize).ceil(), ry = (hh / World.cellSize).ceil(), cx = (camX / World.cellSize).floor(), cy = (camY / World.cellSize).floor();
-    for (var i = -rx; i <= rx; i++) {
-      for (var j = -ry; j <= ry; j++) {
-        for (final d in _decor[(cx + i) * 100003 + cy + j] ?? const <_Decor>[]) {
-          final im = imgs[d.kind];
-          tr[d.kind].add(RSTransform.fromComponents(rotation: d.rot, scale: d.s / 2, anchorX: im.width / 2, anchorY: im.height * .9, translateX: d.x, translateY: d.y));
-          cl[d.kind].add(d.col);
-        }
-      }
-    }
-    for (var k = 0; k < 3; k++) {
-      if (tr[k].isEmpty) continue;
-      final im = imgs[k], rect = Rect.fromLTWH(0, 0, im.width * 1.0, im.height * 1.0);
-      c.drawAtlas(im, tr[k], List.filled(tr[k].length, rect), cl[k], BlendMode.modulate, null, _img);
-    }
   }
 
   void _atlas(Canvas c, List<_Part> l, bool add) {
@@ -748,7 +741,7 @@ class IslandGame extends Game {
   static const _resArt = {
     // picture, width or height on screen, anchor y, shadow
     ResKind.tree: ('tree', 0.0, 98.0, .97, 1.7, .8), ResKind.pine: ('pine', 0.0, 120.0, .97, 1.6, .75), ResKind.rock: ('rock', 46.0, 0.0, .9, 1.1, .6),
-    ResKind.gold: ('gold_ore', 46.0, 0.0, .9, 1.1, .6), ResKind.bush: ('berry_bush', 44.0, 0.0, .92, 1.0, .5),
+    ResKind.cactus: ('cactus', 0.0, 82.0, .97, 1.2, .6), ResKind.gold: ('gold_ore', 46.0, 0.0, .9, 1.1, .6), ResKind.bush: ('berry_bush', 44.0, 0.0, .92, 1.0, .5),
   };
 
   (ui.Image, double, double, double) _resSize(Res r, ResKind k) {
@@ -780,18 +773,24 @@ class IslandGame extends Game {
       items.add(_Item(f.res.y, (c) => _drawFaller(c, f)));
     }
     final pit = art.spr['campfire']!;
-    items.add(_Item(0, (c) {
-      c.save();
-      c.translate(0, 4);
-      _pic(c, pit, 84, 84.0 * pit.height / pit.width, .5, .5);
-      c.restore();
-    }));
+    for (final f in world.fires) {
+      if (!_onScreen(f.x, f.y, hw, hh)) continue;
+      items.add(_Item(f.y, (c) {
+        c.save();
+        c.translate(f.x, f.y + 4);
+        _pic(c, pit, 84, 84.0 * pit.height / pit.width, .5, .5);
+        c.restore();
+      }));
+    }
+    _lootItems(c, items, hw, hh);
+    _boatItems(items, hw, hh);
+    _turretItems(items);
     if (placing != null) items.add(_Item(1e9, _ghost));
     for (final v in _mv.values) {
       if (!_onScreen(v.x, v.y, hw, hh)) continue;
       final k = _looks[v.m.kind]!;
       _shadowAt(c, v.x, v.y + k.feet - 2, k.shadow, k.shadow * .5);
-      items.add(_Item(v.y, (c) => _drawMob(c, v)));
+      items.add(_Item(v.m.air ? v.y + 300 : v.y, (c) => _drawMob(c, v)));
     }
     for (final p in world.players) {
       items.add(_Item(_who[p.id]!.y, (c) => _drawPlayer(c, p)));
@@ -870,8 +869,8 @@ class IslandGame extends Game {
   }
 
   void _drawPlayer(Canvas c, Player p) {
-    final w = _who[p.id]!, im = art.spr['cls_${p.cls.id}_${w.view}']!, h = 44.0, k = h / im.height, moving = w.speed > 8;
-    _shadowAt(c, w.x, w.y + 8, .8, .5);
+    final w = _who[p.id]!, im = art.spr['cls_${p.cls.id}_${w.view}']!, h = 44.0, k = h / im.height, moving = w.speed > 8 && p.boat == null;
+    if (p.boat == null) _shadowAt(c, w.x, w.y + 8, .8, .5);
     var lift = 0.0, rock = 0.0, sy = 1.0, sx = 1.0;
     if (moving) {
       final b = math.sin(w.walk * 10).abs();
@@ -884,7 +883,27 @@ class IslandGame extends Game {
       sx = 1 - .015 * b;
     }
     void tool() {
+      final gun = p.gun;
+      if (gun != null) {
+        final gi = art.spr[gun.name]!, kick = w.swingT >= 0 && w.swingT < .12 ? 6 * (1 - w.swingT / .12) : 0.0, a = w.swingT >= 0 ? w.swingA : p.facing, len = gun == Gun.rifle ? 58.0 : 30.0;
+        c.save();
+        c.translate(w.x, w.y + 10 - h * .42);
+        c.rotate(a);
+        if (p.reload > 0) c.rotate(.5 * math.sin(p.reload / gun.reloadSec * math.pi));
+        c.scale(1, math.cos(a) < 0 ? -1 : 1);
+        c.translate(8 - kick, 0);
+        _pic(c, gi, len, len * gi.height / gi.width, .15, .45);
+        c.restore();
+        return;
+      }
       if (w.swingT < 0 || w.tool.isEmpty) return;
+      if (w.tool == 'rod') {
+        final o = Offset(w.x, w.y - 10), d = Offset(math.cos(w.swingA), math.sin(w.swingA) - .5);
+        c.drawLine(o, o + d * 46, Paint()
+          ..color = const Color(0xff8a5a30)
+          ..strokeWidth = 3);
+        return;
+      }
       final ti = art.spr[w.tool]!, s = w.swingT; // wind-up back, fast strike, recover
       final off = s < .14 ? -1.1 * (s / .14) : s < .22 ? -1.1 + 1.9 * ((s - .14) / .08) : .8 * (1 - (s - .22) / .2);
       c.save();
@@ -902,6 +921,12 @@ class IslandGame extends Game {
       c.restore();
     }
 
+    if (p.buffs.safe > 0 || p.buffs.shield > 0 || p.buffs.strong) {
+      c.drawCircle(Offset(w.x, w.y - 10), 30 + math.sin(t * 6) * 2, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = Color(p.buffs.safe > 0 ? 0xb3ffd54f : p.buffs.shield > 0 ? 0xb37fc8ff : 0xb3ff6b5e));
+    }
     if (w.view == 'back') tool();
     c.save();
     c.translate(w.x, w.y + 10 - lift);
@@ -943,9 +968,14 @@ class IslandGame extends Game {
       n++;
     }
 
-    if (world.fuel > 0) lamp(0, 0, campR(world.fireLvl) * 1.25 * (1 + math.sin(t * 13) * .012), 1);
+    for (final f in world.fires) {
+      if (f.fuel > 0 && hypot(f.x - camX, f.y - camY) < 2600 && n < 4) lamp(f.x, f.y, f.ring * 1.25 * (1 + math.sin(t * 13) * .012), 1);
+    }
     for (final p in world.players) {
       lamp(_who[p.id]!.x, _who[p.id]!.y, p.cls.light, 1);
+    }
+    for (final z in world.zones) {
+      if (!z.totem) lamp(z.x, z.y, z.r * 1.3, 1);
     }
     while (n < 10) {
       lamp(0, 0, 0, 0);
@@ -953,19 +983,24 @@ class IslandGame extends Game {
     c.drawRect(Offset.zero & _size, Paint()..shader = _light);
   }
 
-  void _fire(Canvas c) {
-    if (world.fuel <= 0 || hypot(camX, camY) > 2200) return;
-    final k = _clamp(world.fuel / fuelMax(world.fireLvl), 0, 1), fl = 1 + math.sin(t * 17) * .06 + math.sin(t * 29) * .04;
+  void _fires(Canvas c, double hw, double hh) {
     Paint add(Color col) => Paint()..blendMode = BlendMode.plus..colorFilter = ColorFilter.mode(col, BlendMode.modulate)..filterQuality = FilterQuality.low;
-    c.drawImageRect(art.ring, const Rect.fromLTWH(0, 0, 256, 256), Rect.fromCircle(center: Offset.zero, radius: _ringR), add(Color.fromRGBO(255, 194, 102, .35 + math.sin(t * 2) * .08)));
-    c.drawImageRect(art.glow, const Rect.fromLTWH(0, 0, 128, 128), Rect.fromCircle(center: const Offset(0, -6), radius: 64 * (1.6 + k * 1.4) * fl), add(const Color.fromRGBO(255, 138, 48, .55)));
-    for (var i = 0; i < 3; i++) {
-      final s = (.5 + .5 * k) * (1 - i * .22) * fl;
+    for (final f in world.fires) {
+      if (f.fuel <= 0 || !_onScreen(f.x, f.y, hw + f.ring, hh + f.ring)) continue;
+      final k = _clamp(f.fuel / fuelMax(f.lvl), 0, 1), fl = 1 + math.sin(t * 17) * .06 + math.sin(t * 29) * .04;
       c.save();
-      c.translate((i - 1) * 4.0, 6);
-      c.rotate(math.sin(t * (6 + i * 2) + i) * .08);
-      c.scale(s * (1 + math.sin(t * (9 + i * 3) + i) * .08), s * (1 + math.sin(t * (13 + i * 4) + i * 2) * .14));
-      _pic(c, art.flame, 64, 96, .5, .9, Paint()..blendMode = BlendMode.plus);
+      c.translate(f.x, f.y);
+      c.drawImageRect(art.ring, const Rect.fromLTWH(0, 0, 256, 256), Rect.fromCircle(center: Offset.zero, radius: _rings[f] ?? f.ring), add(Color.fromRGBO(255, 194, 102, .35 + math.sin(t * 2) * .08)));
+      c.drawImageRect(art.glow, const Rect.fromLTWH(0, 0, 128, 128), Rect.fromCircle(center: const Offset(0, -6), radius: 64 * (1.6 + k * 1.4) * fl), add(const Color.fromRGBO(255, 138, 48, .55)));
+      for (var i = 0; i < 3; i++) {
+        final s = (.5 + .5 * k) * (1 - i * .22) * fl;
+        c.save();
+        c.translate((i - 1) * 4.0, 6);
+        c.rotate(math.sin(t * (6 + i * 2) + i) * .08);
+        c.scale(s * (1 + math.sin(t * (9 + i * 3) + i) * .08), s * (1 + math.sin(t * (13 + i * 4) + i * 2) * .14));
+        _pic(c, art.flame, 64, 96, .5, .9, Paint()..blendMode = BlendMode.plus);
+        c.restore();
+      }
       c.restore();
     }
   }
@@ -976,7 +1011,7 @@ class IslandGame extends Game {
     final tr = <RSTransform>[], cl = <Color>[];
     for (var i = 0; i < _fly.length ~/ 3; i++) {
       final ph = _fly[i * 3 + 2] * tau, x = camX + (_fly[i * 3] * 2 - 1) * hw + math.sin(t * .6 + ph) * 40, y = camY + (_fly[i * 3 + 1] * 2 - 1) * hh + math.cos(t * .5 + ph) * 30;
-      if (hypot(x, y) > homeR - 30) continue; // only over land
+      if (!_near.any((e) => inIsland(world.islands[e.$1], x, y, 30))) continue; // only over land
       tr.add(RSTransform.fromComponents(rotation: 0, scale: .14, anchorX: 64, anchorY: 64, translateX: x, translateY: y));
       cl.add(const Color(0xffd8ff6a).withValues(alpha: nk * (.4 + .6 * math.sin(t * 1.7 + ph).abs())));
     }

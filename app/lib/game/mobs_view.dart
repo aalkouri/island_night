@@ -4,9 +4,9 @@ part of 'island_game.dart';
 enum _Gait { float, squish, stomp, trot, walk, hop, waddle }
 
 class _Look {
-  const _Look(this.pic, this.h, this.feet, this.gait, {this.normal = 110, this.shadow = 1, this.bar = 30, this.front = const [], this.side = const [], this.glow = 0});
+  const _Look(this.pic, this.h, this.feet, this.gait, {this.normal = 110, this.shadow = 1, this.bar = 30, this.front = const [], this.side = const [], this.glow = 0, this.len = 0});
   final String pic;
-  final double h, feet, normal, shadow, bar, glow; // height on screen, how far below its middle the feet are, speed of a normal walk
+  final double h, feet, normal, shadow, bar, glow, len; // len: seen from above, one picture that turns; else height on screen, how far below its middle the feet are, speed of a normal walk
   final _Gait gait;
   final List<(double, double)> front, side; // where the eyes glow at night, in heights from the feet
 }
@@ -21,6 +21,14 @@ const _looks = {
   MobKind.wolf: _Look('wolf', 50, 8, _Gait.trot, normal: 150, shadow: 1.2, bar: 34),
   MobKind.boar: _Look('boar', 48, 9, _Gait.trot, normal: 130, shadow: 1.2, bar: 34),
   MobKind.rabbit: _Look('rabbit', 30, 5, _Gait.hop, shadow: .5),
+  MobKind.alpha: _Look('alpha_wolf', 70, 11, _Gait.trot, normal: 150, shadow: 1.6, bar: 46, front: [(-.08, .35), (.07, .35)], side: [(-.28, .61)], glow: .16),
+  MobKind.bear: _Look('bear', 68, 14, _Gait.stomp, normal: 90, shadow: 2, bar: 46),
+  MobKind.mammoth: _Look('mammoth', 136, 26, _Gait.stomp, normal: 70, shadow: 3.4, bar: 70),
+  MobKind.golem: _Look('golem', 124, 18, _Gait.stomp, normal: 60, shadow: 2.6, bar: 60),
+  MobKind.imp: _Look('imp', 42, 7, _Gait.walk, shadow: .7, front: [(-.05, .52), (.13, .52)], glow: .11),
+  MobKind.scorpion: _Look('scorpion', 30, 6, _Gait.walk, shadow: .7, len: 50),
+  MobKind.salamander: _Look('salamander', 26, 6, _Gait.walk, shadow: .7, len: 52),
+  MobKind.vulture: _Look('vulture', 60, 6, _Gait.float, shadow: 1, bar: 34, len: 52),
   MobKind.penguin: _Look('penguin', 34, 5, _Gait.waddle, normal: 60, shadow: .5),
 };
 
@@ -33,7 +41,7 @@ class _MobView {
         phase = ph;
   final Mob m;
   final double phase;
-  double px, py, x, y, speed = 0, walk = 0, flash = 0, age = 0, flip = 1;
+  double px, py, x, y, speed = 0, walk = 0, flash = 0, age = 0, flip = 1, lift = 0;
   String view = 'front';
 }
 
@@ -53,7 +61,14 @@ extension _MobPictures on IslandGame {
       } else {
         v.view = 'side';
       }
-      v.flip = v.view == 'side' && cx > 0 ? -1 : 1;
+      if (_looks[m.kind]!.len == 0) {
+        v.flip = v.view == 'side' && cx > 0 ? -1 : 1;
+      } else if (cx < -.2) {
+        v.flip = -1; // a turning picture: mirrored top to bottom when it heads left
+      } else if (cx > .2) {
+        v.flip = 1;
+      }
+      v.lift += ((m.air ? 1 : 0) - v.lift) * math.min(1, dt * 4);
       if (m.kind.night && world.phase != 2 && _r.nextDouble() < dt * 14) _emit(_over, v.x + _rnd(-8, 8), v.y - 8, _rnd(-10, 10), _rnd(-50, -20), .6, .12, .02, 0xffb347, .8); // burning in the sun
       if (m.kind.night && world.phase == 2 && _r.nextDouble() < dt * .12 && hypot(v.x - me.x, v.y - me.y) < 520) sound?.play('growl', v.x - me.x, v.y - me.y);
     }
@@ -66,7 +81,20 @@ extension _MobPictures on IslandGame {
   bool _onScreen(double x, double y, double hw, double hh) => (x - camX).abs() < hw + 80 && (y - camY).abs() < hh + 120;
 
   void _drawMob(Canvas c, _MobView v) {
-    final m = v.m, k = _looks[m.kind]!, im = art.spr['${k.pic}_${v.view}']!, h = k.h, moving = v.speed > 8;
+    final m = v.m, k = _looks[m.kind]!, im = art.spr[k.len > 0 ? k.pic : '${k.pic}_${v.view}']!, h = k.h, moving = v.speed > 8;
+    if (k.len > 0) {
+      final vul = m.kind == MobKind.vulture, wide = k.len * (vul ? .62 + .38 * v.lift : 1), b = m.bite > 0 ? math.sin(m.bite / .25 * math.pi) * 10 : 0.0;
+      c.save();
+      c.translate(v.x + math.cos(m.facing) * b, v.y - 46 * v.lift + math.sin(m.facing) * b);
+      c.rotate(m.facing + (moving && !vul ? math.sin(t * 14 + v.phase) * .1 : 0));
+      c.scale(1, v.flip * (m.air ? 1 + math.sin(t * 9 + v.phase) * .18 : 1));
+      final p = Paint()..filterQuality = FilterQuality.medium;
+      if (v.flash > 0) p.colorFilter = const ColorFilter.mode(Color(0xffff9a90), BlendMode.modulate);
+      _pic(c, im, wide, wide * im.height / im.width, .5, .5, p);
+      c.restore();
+      _mobBar(c, v, k, v.y - 46 * v.lift - 40);
+      return;
+    }
     var sx = 1.0, sy = 1.0, lift = 0.0, rock = 0.0;
     if (k.gait == _Gait.float) {
       final b = math.sin(t * 3.2 + v.phase);
@@ -136,8 +164,17 @@ extension _MobPictures on IslandGame {
     }
     _pic(c, im, im.width * h / im.height, h, .5, .98, p);
     c.restore();
-    if (m.kind == MobKind.charger || m.hp >= m.maxHp) return;
-    final y = v.y + k.feet - h - 9 - (k.gait == _Gait.float ? h * .16 : 0), w = k.bar;
+    if (m.kind != MobKind.charger) _mobBar(c, v, k, v.y + k.feet - h - 9 - (k.gait == _Gait.float ? h * .16 : 0));
+  }
+
+  void _mobBar(Canvas c, _MobView v, _Look k, double y) {
+    final m = v.m, w = k.bar;
+    if (m.stunT > 0) {
+      for (var i = 0; i < 3; i++) {
+        c.drawCircle(Offset(v.x + math.cos(t * 5 + i * 2.1) * 14, y - 4 + math.sin(t * 5 + i * 2.1) * 4), 2.5, Paint()..color = const Color(0xffffee58)); // seeing stars
+      }
+    }
+    if (m.hp >= m.maxHp) return;
     c.drawRRect(RRect.fromLTRBR(v.x - w / 2, y, v.x + w / 2, y + 5, const Radius.circular(2)), Paint()..color = const Color(0x8c000000));
     c.drawRRect(RRect.fromLTRBR(v.x - w / 2, y, v.x - w / 2 + math.max(0, w * m.hp / m.maxHp), y + 5, const Radius.circular(2)), Paint()..color = const Color(0xffef5350));
   }

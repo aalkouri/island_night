@@ -12,13 +12,14 @@ void run(World w, double sec) {
 void main() {
   test('home is filled, seeded and the camp is clear of trees', () {
     final a = World('ABCD'), b = World('ABCD');
-    expect(a.res.length, 540 + 336 + 132);
+    expect(a.res.where((r) => r.isl == 0).length, 540 + 336 + 132);
+    expect(a.res.length, greaterThan(10000)); // and the other islands
     for (var i = 0; i < a.res.length; i++) {
       expect([a.res[i].x, a.res[i].kind], [b.res[i].x, b.res[i].kind]);
     }
     expect(a.res.where((r) => r.kind.woody && hypot(r.x, r.y) < campR(fireMax) + 30), isEmpty);
-    expect(a.res.where((r) => r.kind == ResKind.pine && !inSnow(r.x, r.y)), isEmpty);
-    expect(a.res.where((r) => r.kind == ResKind.bush && inSnow(r.x, r.y)), isEmpty);
+    expect(a.res.where((r) => r.isl == 0 && r.kind == ResKind.pine && !inSnow(r.x, r.y)), isEmpty);
+    expect(a.res.where((r) => r.isl == 0 && r.kind == ResKind.bush && inSnow(r.x, r.y)), isEmpty);
   });
   test('walks at 150 px a second and runs faster until winded', () {
     final w = World('ABCD'), p = w.addPlayer();

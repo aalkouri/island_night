@@ -56,6 +56,8 @@ class _ClassPickerState extends State<ClassPicker> {
                   const SizedBox(height: 10),
                   Text('${_c.emoji} ${_c.name}', style: bold.copyWith(fontSize: 18)),
                   Text(_c.about, textAlign: TextAlign.center, style: bold.copyWith(fontWeight: FontWeight.w500)),
+                  const SizedBox(height: 4),
+                  Text('${_c.ability.emoji} ${_c.ability.name}: ${_c.ability.about}', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 12, fontWeight: FontWeight.w500, color: const Color(0xffbfe3ff))),
                   const SizedBox(height: 10),
                   SizedBox(
                     width: 300,

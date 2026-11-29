@@ -1,4 +1,4 @@
-// The menus of the crafting bench, the chest, the cooking pot and the smelter.
+// The menus of the crafting bench, the chest, the cooking pot, the smelter and the traders.
 import 'package:flutter/widgets.dart';
 import 'game/island_game.dart';
 import 'sim/world.dart';
@@ -20,8 +20,10 @@ class StationMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = panel.station;
-    final (title, rows) = panel.crafting
+    final s = panel.station, l = panel.trader;
+    final (title, rows) = l != null
+        ? ('${traders[l.trader]?.emoji ?? ''} ${traders[l.trader]?.name ?? ''}', _trader(l))
+        : panel.crafting
         ? ('🛠️ Crafting', _craft())
         : switch (s!.kind) {
             StructKind.chest => ('📦 Storage Chest', _chest(s)),
@@ -39,7 +41,7 @@ class StationMenu extends StatelessWidget {
   }
 
   List<Widget> _craft() {
-    final bench = w.hasBench, camp = w.inCamp(me.x, me.y);
+    final fire = w.campAt(me.x, me.y), camp = fire != null, bench = fire != null && w.benchIn(fire);
     return [
       if (!camp)
         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Stand inside the camp to craft.', style: bold.copyWith(color: const Color(0xffff8a80))))
@@ -62,6 +64,20 @@ class StationMenu extends StatelessWidget {
           ),
     ];
   }
+
+  List<Widget> _trader(Loot l) => [
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('${traders[l.trader]?.about ?? ''} You pay with what is in your bag.', style: bold.copyWith(fontWeight: FontWeight.w500))),
+        for (final o in w.offers(me, l))
+          MenuRow(
+            emoji: o.emoji,
+            name: o.name,
+            about: o.about,
+            extra: Wrap(spacing: 10, children: [
+              for (final e in o.cost.entries) Text('${e.key.emoji} ${me.bag[e.key]}/${e.value}', style: bold.copyWith(fontSize: 13, color: me.bag[e.key]! < e.value ? const Color(0xffff8a80) : const Color(0xffb9f6ca))),
+            ]),
+            button: w.hasOffer(me, o) ? Text('✓', style: bold.copyWith(fontSize: 22, color: const Color(0xffb9f6ca))) : Btn('Trade', () => g.say(w.trade(me, l, o)), on: w.canAfford(me, o)),
+          ),
+      ];
 
   List<Widget> _chest(Struct s) => [
         for (final k in chestTakes)

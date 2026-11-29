@@ -9,12 +9,13 @@ import '../sim/world.dart';
 
 class Art {
   final Map<String, ui.Image> spr = {};
-  late ui.Image trap, glow, shadow, ring, grass, sand, snow, tuft, flower, pebble, flame;
+  late List<ui.Image> chests; // small, silver, golden: each closed and open
+  late ui.Image trap, glow, shadow, ring, grass, sand, snow, basalt, tuft, flower, pebble, flame;
   late Map<DropKind, ui.Image> drops;
   late ui.FragmentProgram water, light;
 
-  static final names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'axe', 'pick', 'sword', 'spear', 'bench', 'chest', 'pot', 'smelter', 'spike_trap', 'wall', 'rock_wall', 'metal_wall', 'gate', 'steak',
-    for (final n in ['alien', 'spitter', 'brute', 'charger', 'villager', 'wolf', 'boar', 'rabbit', 'penguin']) ...['${n}_front', '${n}_side', '${n}_back'],
+  static final names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'axe', 'pick', 'sword', 'spear', 'bench', 'chest', 'pot', 'smelter', 'spike_trap', 'wall', 'rock_wall', 'metal_wall', 'gate', 'steak', 'boat', 'sloop', 'galleon', 'cactus', 'pistol', 'rifle', 'scorpion', 'salamander', 'vulture',
+    for (final n in ['alien', 'spitter', 'brute', 'charger', 'villager', 'wolf', 'boar', 'rabbit', 'penguin', 'survivor', 'alpha_wolf', 'bear', 'mammoth', 'golem', 'imp']) ...['${n}_front', '${n}_side', '${n}_back'],
   ];
   bool _loaded = false;
 
@@ -47,6 +48,11 @@ class Art {
     grass = await _noise(0xff3d7a3a, [0xff4a9244, 0xff2f6a30, 0xff52a04a, 0xff357233], [0xff6cbb5d, 0xff2a5e2b, 0xff8fd070], 1);
     sand = await _noise(0xffdccb90, [0xffe8d9a2, 0xffcdb97c, 0xffd5c284], [0xfff0e4b4, 0xffbfa96c], 2);
     snow = await _noise(0xffe6eef5, [0xfff4f8fc, 0xffd9e4ee, 0xffedf3f8], [0xffffffff, 0xffc9d8e6], 3);
+    basalt = await _noise(0xff2a2226, [0xff352b2f, 0xff201a1d, 0xff3b3034, 0xff2e2428], [0xffff6a1a, 0xff5a4046, 0xffc0451a], 4);
+    chests = [
+      for (final (body, lid, band) in const [(0xff8a5a2b, 0xffa8733a, 0xff4a2f14), (0xff9aa3ad, 0xffc3cad2, 0xff5a626b), (0xffe0b020, 0xfff5cf4a, 0xffa67c00)])
+        for (final open in const [false, true]) await _chest(body, lid, band, open),
+    ];
     tuft = await _draw(20, 18, (c) {
       for (final (x, lean, col) in [(5.0, -3.0, 0xff3f8a3c), (10.0, 0.0, 0xff6cbb5d), (15.0, 3.0, 0xff4a9a44)]) {
         c.drawPath(Path()..moveTo(x - 2, 17)..quadraticBezierTo(x, 9, x + lean, 1)..quadraticBezierTo(x + 2, 10, x + 2, 17)..close(), Paint()..color = Color(col));
@@ -91,7 +97,20 @@ class Art {
       }),
       DropKind.juice: await _cup(0xffc2185b, 0xffff6f9f),
       DropKind.tea: await _cup(0xff7b5a2e, 0xff9bd06a),
-      DropKind.steak: await _draw(32, 26, (c) => c.drawImageRect(spr['steak']!, Rect.fromLTWH(0, 0, spr['steak']!.width * 1.0, spr['steak']!.height * 1.0), const Rect.fromLTWH(0, 0, 32, 26), Paint()..filterQuality = FilterQuality.medium)),
+      DropKind.steak: await _small('steak', 32, 26),
+      DropKind.boat: await _small('boat', 48, 32),
+      DropKind.sloop: await _small('sloop', 48, 53),
+      DropKind.galleon: await _small('galleon', 52, 57),
+      DropKind.campfire: await _small('campfire', 44, 34),
+      DropKind.fish1: await _fish(0xff5aa9d6, 0xffa9dcf5),
+      DropKind.fish2: await _fish(0xff9a63d6, 0xffffb347),
+      DropKind.fish3: await _fish(0xffe0a020, 0xfffff0a0),
+      DropKind.fishc: await _dish(0xffd98a3a, 0xfff2c078),
+      DropKind.fishr: await _dish(0xffb5462e, 0xffffb08a),
+      DropKind.fishl: await _dish(0xffffc83a, 0xfffff0a0),
+      DropKind.ammoP: await _rounds(0xffd8a13a),
+      DropKind.ammoR: await _rounds(0xff6f9fd8),
+      DropKind.apelt: await _pelt(0xffd8dde2, 0xffffffff),
       DropKind.trap: trap,
       DropKind.wood: await _draw(32, 20, (c) {
         c.drawRRect(RRect.fromLTRBR(2, 4, 30, 16, const Radius.circular(6)), Paint()..color = const Color(0xff6b4423));
@@ -119,10 +138,7 @@ class Art {
         c.drawOval(const Rect.fromLTWH(4, 3, 20, 13), Paint()..color = const Color(0xffd65a52));
         c.drawOval(const Rect.fromLTWH(8, 6, 8, 5), Paint()..color = const Color(0xfff6dcc8));
       }),
-      DropKind.pelt: await _draw(30, 26, (c) {
-        c.drawPath(Path()..addPolygon(const [Offset(4, 3), Offset(11, 6), Offset(19, 6), Offset(26, 3), Offset(24, 12), Offset(28, 22), Offset(20, 19), Offset(15, 25), Offset(10, 19), Offset(2, 22), Offset(6, 12)], true), Paint()..color = const Color(0xff7d8791));
-        c.drawOval(const Rect.fromLTWH(9, 8, 12, 11), Paint()..color = const Color(0xffa9b3bd));
-      }),
+      DropKind.pelt: await _pelt(0xff7d8791, 0xffa9b3bd),
       DropKind.foot: await _draw(16, 26, (c) {
         c.drawRRect(RRect.fromLTRBR(4, 2, 12, 22, const Radius.circular(4)), Paint()..color = const Color(0xffe6d3b8));
         c.drawOval(const Rect.fromLTWH(2, 15, 12, 10), Paint()..color = const Color(0xfff6e9d4));
@@ -135,6 +151,56 @@ class Art {
     };
     _loaded = true;
   }
+
+  Future<ui.Image> _small(String n, int w, int h) =>
+      _draw(w, h, (c) => c.drawImageRect(spr[n]!, Rect.fromLTWH(0, 0, spr[n]!.width * 1.0, spr[n]!.height * 1.0), Rect.fromLTWH(0, 0, w * 1.0, h * 1.0), Paint()..filterQuality = FilterQuality.medium));
+
+  static Future<ui.Image> _pelt(int dark, int light) => _draw(30, 26, (c) {
+        c.drawPath(Path()..addPolygon(const [Offset(4, 3), Offset(11, 6), Offset(19, 6), Offset(26, 3), Offset(24, 12), Offset(28, 22), Offset(20, 19), Offset(15, 25), Offset(10, 19), Offset(2, 22), Offset(6, 12)], true), Paint()..color = Color(dark));
+        c.drawOval(const Rect.fromLTWH(9, 8, 12, 11), Paint()..color = Color(light));
+      });
+
+  static Future<ui.Image> _fish(int body, int belly) => _draw(34, 20, (c) {
+        c.drawPath(Path()..addPolygon(const [Offset(10, 10), Offset(1, 3), Offset(1, 17)], true), Paint()..color = Color(body));
+        c.drawOval(const Rect.fromLTWH(7, 2, 25, 16), Paint()..color = Color(body));
+        c.drawOval(const Rect.fromLTWH(11, 9, 18, 8), Paint()..color = Color(belly));
+        c.drawCircle(const Offset(27, 8), 2, Paint()..color = const Color(0xff101820));
+      });
+
+  static Future<ui.Image> _dish(int food, int light) => _draw(36, 24, (c) {
+        c.drawOval(const Rect.fromLTWH(1, 6, 34, 17), Paint()..color = const Color(0xffb8bec5));
+        c.drawOval(const Rect.fromLTWH(3, 5, 30, 14), Paint()..color = const Color(0xfff2f4f6));
+        c.drawOval(const Rect.fromLTWH(8, 3, 20, 12), Paint()..color = Color(food));
+        c.drawOval(const Rect.fromLTWH(11, 4, 11, 5), Paint()..color = Color(light));
+      });
+
+  static Future<ui.Image> _rounds(int col) => _draw(24, 22, (c) {
+        for (final x in const [3.0, 9.0, 15.0]) {
+          c.drawRRect(RRect.fromLTRBR(x, 7, x + 5, 20, const Radius.circular(1)), Paint()..color = Color(col));
+          c.drawPath(Path()..moveTo(x, 7)..quadraticBezierTo(x + 2.5, -1, x + 5, 7)..close(), Paint()..color = const Color(0xff8a8f96));
+        }
+      });
+
+  static Future<ui.Image> _chest(int body, int lid, int band, bool open) => _draw(60, 50, (c) {
+        final b = Paint()..color = Color(band);
+        if (open) {
+          c.drawRRect(RRect.fromLTRBR(6, 2, 54, 20, const Radius.circular(7)), Paint()..color = Color(lid));
+          c.drawRect(const Rect.fromLTWH(12, 2, 5, 18), b);
+          c.drawRect(const Rect.fromLTWH(43, 2, 5, 18), b);
+          c.drawRect(const Rect.fromLTWH(6, 18, 48, 8), Paint()..color = const Color(0xff1c120a));
+        } else {
+          c.drawRRect(RRect.fromLTRBAndCorners(5, 8, 55, 27, topLeft: const Radius.circular(12), topRight: const Radius.circular(12)), Paint()..color = Color(lid));
+        }
+        c.drawRRect(RRect.fromLTRBR(5, 25, 55, 47, const Radius.circular(3)), Paint()..color = Color(body));
+        c.drawRect(const Rect.fromLTWH(5, 25, 50, 3), b);
+        for (final x in const [11.0, 44.0]) {
+          c.drawRect(Rect.fromLTWH(x, open ? 25 : 9, 5, open ? 22 : 38), b);
+        }
+        if (!open) {
+          c.drawRRect(RRect.fromLTRBR(25, 22, 35, 33, const Radius.circular(2)), b);
+          c.drawCircle(const Offset(30, 27), 2, Paint()..color = const Color(0xff1c120a));
+        }
+      });
 
   static Future<ui.Image> _cup(int body, int top) => _draw(22, 24, (c) {
         c.drawPath(Path()..addPolygon(const [Offset(3, 5), Offset(19, 5), Offset(17, 22), Offset(5, 22)], true), Paint()..color = Color(body));

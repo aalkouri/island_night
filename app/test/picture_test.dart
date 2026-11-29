@@ -1,9 +1,11 @@
 // Starts the real game without a screen, plays a little and draws it. With SHOTS=<folder> set, it also saves the pictures there.
 import 'dart:io';
+import 'dart:math' show cos, sin;
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:islandnight/fishing.dart';
 import 'package:islandnight/game/island_game.dart';
 import 'package:islandnight/game/map_view.dart';
 import 'package:islandnight/main.dart';
@@ -33,6 +35,7 @@ void main() {
       g.me.y = y;
       g.world.clock = clock;
       for (var i = 0; i < 90; i++) {
+        if (!g.world.over) g.me.hp = g.me.maxHp;
         g.update(1 / 60);
       }
       await tester.pump(const Duration(milliseconds: 16));
@@ -135,6 +138,139 @@ void main() {
     }
     await shot('game_over', 1400, 330, 30);
     expect(find.text('GAME OVER'), findsOneWidget);
+  });
+  testWidgets('draws the outer islands, boats, sharks, traders and the fishing game', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final code = ['ABCD', 'WXYZ', 'QRST', 'MNPL'].firstWhere((c) => World(c).lava.isNotEmpty);
+    final g = IslandGame(code: code), key = GlobalKey(), w = g.world;
+    await tester.runAsync(() async {
+      await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => RepaintBoundary(key: key, child: GameScreen(game: g))));
+      for (var i = 0; i < 200 && !g.ready; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await tester.pump();
+      }
+    });
+    Future<void> shot(String name, double x, double y, double clock, {int frames = 90, bool move = true}) async {
+      if (move) {
+        g.me
+          ..x = x
+          ..y = y
+          ..isl = -1;
+      }
+      w.clock = clock;
+      for (var i = 0; i < frames; i++) {
+        g.me.hp = g.me.maxHp;
+        g.update(1 / 60);
+      }
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.takeException(), isNull);
+      final dir = Platform.environment['SHOTS'];
+      if (dir == null) return;
+      await tester.runAsync(() async {
+        final im = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
+        final b = await im.toByteData(format: ui.ImageByteFormat.png);
+        File('$dir/$name.png').writeAsBytesSync(b!.buffer.asUint8List());
+      });
+    }
+
+    g.setZoom(.6);
+    for (final b in ['s', 'd', 'm', 'l']) {
+      final s = w.islands.firstWhere((s) => s.b == b && s.s > 0);
+      final (ux, uy) = homeDir(s.x, s.y);
+      await shot('isl_$b', s.x + ux * s.r * .38, s.y + uy * s.r * .38, 20); // where the forest meets the rest
+      await shot('isl_${b}_in', s.x - ux * s.r * .3, s.y - uy * s.r * .3, 20);
+      final a = .3, e = edgeR(s, a) - 60;
+      await shot('isl_${b}_shore', s.x + cos(a) * e, s.y + sin(a) * e, 20);
+    }
+    g.setZoom(.85);
+    final lava = w.lava.first;
+    await shot('lava', lava.x + lava.r + 90, lava.y, 20);
+    await shot('lava_night', lava.x + lava.r + 90, lava.y, 150);
+    final l = w.loot.firstWhere((l) => l.trader == 3);
+    await shot('trader', l.x, l.y + 30, 20);
+    for (final t in [1, 2, 3]) {
+      final c = w.loot.firstWhere((l) => l.tier == t);
+      await shot('chest$t', c.cx + 40, c.cy, 20);
+    }
+    g.me
+      ..x = l.tx + 40
+      ..y = l.ty;
+    g.me.bag[DropKind.scrap] = 60;
+    w.mobs.clear();
+    g.panel.value = Panel(null, l);
+    await shot('menu_trader', l.tx + 40, l.ty, 20);
+    expect(find.text('Pistol'), findsOneWidget);
+    await tester.tap(find.text('Trade').at(1));
+    expect(g.me.gun, Gun.pistol);
+    await tester.tap(find.text('✕'));
+    await tester.pump();
+    g.me.ability = true;
+    g.me.facing = 0;
+    g.pressHit(true);
+    g.aim = 0;
+    w.turrets.add(Turret(l.tx + 40, l.ty - 80, g.me.id));
+    w.zones.add(Zone(true, l.tx + 40, l.ty, 200, 8));
+    await shot('gun', l.tx + 40, l.ty + 60, 20);
+    g.pressHit(false);
+    await tester.tap(find.textContaining('🔫'));
+    expect(g.me.gun, isNull);
+    // at sea: one of each boat, a shark, pools
+    var x = 0.0, y = 0.0;
+    for (var a = 0.0; w.nearestShore(x, y).$2 < 900 || !w.isWater(x, y); a += .1) {
+      x = cos(a) * (4500 + a * 200);
+      y = sin(a) * (4500 + a * 200);
+    }
+    for (final (i, k) in [DropKind.boat, DropKind.sloop, DropKind.galleon].indexed) {
+      w.boats.add(Boat(800 + i, k, x, y + (i - 1) * 190, i == 2 ? 3.1 : .4));
+    }
+    final b = w.boats[1]..life = 900;
+    b.riders.add(g.me.id);
+    g.me.boat = b;
+    w.sharks.add(Shark(810, x + 170, y - 40, 3, b)..cd = 60);
+    for (var k = 1; k < 4; k++) {
+      w.pools.add(Pool(820 + k, -1, x - 130, y - 180 + k * 110, k, 3, 99));
+    }
+    g.me.slots.addAll([DropKind.fishc, DropKind.fishr, DropKind.fishl, DropKind.boat, DropKind.campfire]);
+    await shot('sea', 0, 0, 20, frames: 30, move: false);
+    w.sharks.single.bite = .2;
+    await shot('shark_bite', 0, 0, 20, frames: 2, move: false);
+    w.clock = 150;
+    await shot('storm', 0, 0, 150, frames: 40, move: false);
+    w.sharks.clear();
+    b.riders.clear();
+    g.me.boat = null;
+    // fishing
+    g.me.gear.add('rod');
+    final pool = Pool(830, 0, homeR + 60, 0, 2, 2, 99);
+    w.pools.add(pool);
+    g.me
+      ..x = homeR - 40
+      ..y = 0
+      ..fishing = pool;
+    g.fishing.value = pool;
+    await tester.pump();
+    final st = tester.state<FishingState>(find.byType(FishingView));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 33));
+    }
+    await shot('fishing', homeR - 40, 0, 20, frames: 4);
+    st.done = .99;
+    for (var i = 0; i < 400 && g.fishing.value != null; i++) {
+      w.time += 1 / 30;
+      st.hold = st.fish > st.zoneAt;
+      await tester.pump(const Duration(milliseconds: 33));
+    }
+    expect(g.fishing.value, isNull);
+    await tester.pump();
+    expect(find.byType(FishingView), findsNothing);
+    final s1 = w.islands[1];
+    w.fires.add(Fire(s1.x, s1.y, 1, fuel: 120));
+    await shot('camp_island_night', s1.x + 70, s1.y + 60, 150);
+    await tester.tap(find.text('🗺️'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await shot('map_islands', s1.x + 70, s1.y + 60, 20);
   });
   testWidgets('choosing a class, unlocking one, and what a run leaves behind', (tester) async {
     SharedPreferences.setMockInitialValues({});
