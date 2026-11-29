@@ -116,6 +116,10 @@ void main() {
     }
 
     await menu('menu_craft', put[0]);
+    expect(find.text('Stone Axe'), findsOneWidget);
+    g.me.gear.add('axe');
+    await menu('menu_craft', put[0]);
+    expect(find.text('Stone Axe'), findsNothing);
     await menu('menu_chest', put[1]);
     await tester.tap(find.text('All').first);
     expect(put[1].items[DropKind.wood], bagMax - 6); // one wall was paid for

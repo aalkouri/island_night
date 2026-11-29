@@ -48,15 +48,13 @@ class StationMenu extends StatelessWidget {
       else if (!bench)
         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Place a Crafting Bench first: it unlocks everything else.', style: bold.copyWith(color: gold))),
       for (final r in recipes)
-        if (r.id == 'bench' ? !bench : (r.scrap == 0 || w.scrapFound))
+        if (!me.gear.contains(r.gear) && (r.id == 'bench' ? !bench : (r.scrap == 0 || w.scrapFound))) // a tool you have made leaves the list
           MenuRow(
             emoji: r.emoji,
             name: r.name,
             about: r.about,
             extra: _cost(r.cost),
-            button: me.gear.contains(r.gear)
-                ? Text('✓', style: bold.copyWith(fontSize: 22, color: const Color(0xffb9f6ca)))
-                : Btn(r.build != null ? 'Place' : 'Craft', () {
+            button: Btn(r.build != null ? 'Place' : 'Craft', () {
                     // for something you place, where it can go is checked when you put it down
                     final why = !camp ? 'Stand inside the camp to craft.' : !bench && r.id != 'bench' ? 'Build a crafting bench in this camp first.' : !w.canPay(me, r.cost) ? 'Not enough materials (your bag plus the chests).' : null;
                     why == null ? g.craft(r) : g.say((ok: false, msg: why));
