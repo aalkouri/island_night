@@ -91,6 +91,7 @@ void main() {
       Struct(9901, StructKind.bench, -110, -60), Struct(9902, StructKind.chest, 110, -60), Struct(9903, StructKind.pot, -110, 60), Struct(9904, StructKind.smelter, 110, 60)..queue = 2..progress = 4,
       for (final (i, m) in ['', 'r', 'm'].indexed) ...[Struct(9910 + i, StructKind.wall, -60 + i * 60, -150, mat: m)..hp = 60..hurtT = 9, Struct(9920 + i, StructKind.gate, -120 + i * 120, 140, mat: m)..open = i == 1],
       Struct(9930, StructKind.wall, 170, -150, rot: 2), Struct(9931, StructKind.spike, -20, 190), Struct(9932, StructKind.trap, 50, 190),
+      Struct(9940, StructKind.gun, -190, 20)..angle = 3.6, Struct(9941, StructKind.flame, 190, 20)..angle = .5..firing = 5, Struct(9942, StructKind.dish, -60, 60),
     ];
     g.world.structs.addAll(put);
     g.me.slots.addAll([DropKind.steak, DropKind.tea, DropKind.trap]);
@@ -430,7 +431,7 @@ void main() {
     await shot('map_islands', s1.x + 70, s1.y + 60, 20);
   });
   testWidgets('draws cabins, villages, cult camps and the vendor; saves and goes on', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'hints': <String>['off']});
     tester.view.physicalSize = const Size(1200, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -542,8 +543,12 @@ void main() {
     expect([q.name, q.shownName], ['Amy 3 the Br', 'Amy 3 the Br']);
     await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => RepaintBoundary(key: key, child: LobbyPage(profile: q, onPlay: (_) => plays++, onContinue: () => goes++))));
     await snap('picker_saved');
+    await tester.tap(find.text('Got it')); // today's quests
+    await tester.pump();
     await tester.tap(find.textContaining('Continue:'));
     expect(goes, 1);
+    await tester.ensureVisible(find.text('NEW GAME'));
+    await tester.pump();
     await tester.tap(find.text('NEW GAME'));
     await tester.pump();
     await snap('picker_sure');
@@ -569,7 +574,7 @@ void main() {
     expect([q.saved, q.best], [null, 2]);
   });
   testWidgets('choosing a class, unlocking one, and what a run leaves behind', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'hints': <String>['off']});
     tester.view.physicalSize = const Size(1200, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -667,6 +672,9 @@ void main() {
     await tester.tap(find.text('SINGLE PLAYER')); // no account needed
     await tester.pump();
     expect([find.byType(LobbyPage).evaluate().length, p.signedIn, p.gems], [1, false, 70]);
+    expect(find.text('Got it'), findsOneWidget); // the quests pop up, once a day
+    await snap('quests');
+    await tester.tap(find.text('Got it'));
     await snap('lobby_guest');
     await tester.tap(find.text('‹ Back'));
     await tester.pump();
@@ -709,6 +717,8 @@ void main() {
     }
     expect([p.signedIn, p.gems, p.owns(classById('miner')), stored!['gems']], [true, 70, true, 70]); // the guest's progress came along
     expect([find.byType(LobbyPage).evaluate().length, find.text('Multiplayer').evaluate().length], [1, 1]); // straight to your character
+    await tester.tap(find.text('Got it'));
+    await tester.pump();
     await tester.tap(find.text('‹ Back'));
     await tester.pump();
     await tester.tap(find.text('MULTIPLAYER')); // already signed in: not asked again

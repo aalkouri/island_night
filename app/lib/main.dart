@@ -8,6 +8,7 @@ import 'game/island_game.dart';
 import 'game/map_view.dart';
 import 'game/sound.dart';
 import 'game_over.dart';
+import 'guide.dart';
 import 'intro.dart';
 import 'lobby.dart';
 import 'menus.dart';
@@ -134,10 +135,22 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    g.hint.addListener(_onHint);
+  }
+
+  /// A page of the guide stops the game while it is read.
+  void _onHint() {
+    _letGo();
+    if (g.hint.value != null) {
+      g.pauseEngine();
+    } else if (!_menu) {
+      g.resumeEngine();
+    }
   }
 
   @override
   void dispose() {
+    g.hint.removeListener(_onHint);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -196,6 +209,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           padding: EdgeInsets.symmetric(vertical: _multi ? 8 : 5),
           child: _multi ? Text('Coming soon: friends will be able to join this game.', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, fontWeight: FontWeight.w500)) : null,
         ),
+        if (g.profile case final p?) ...[
+          Btn(p.hints == null ? '📖 Show the guide again' : '📖 Turn the guide off', () => setState(() => p.guide(p.hints == null)), pad: const EdgeInsets.symmetric(vertical: 12)),
+          const SizedBox(height: 10),
+        ],
         Btn('🎮 Controls', () => setState(() => _help = !_help), pad: const EdgeInsets.symmetric(vertical: 12)),
         if (_help)
           Padding(
@@ -406,6 +423,18 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       ),
       if (_menu) _pause(),
       ValueListenableBuilder(valueListenable: g.fishing, builder: (_, q, _) => q == null ? const SizedBox.shrink() : FishingView(key: ObjectKey(q), g: g, pool: q)),
+      ValueListenableBuilder(
+        valueListenable: g.hint,
+        builder: (_, h, _) => h == null
+            ? const SizedBox.shrink()
+            : GuidePage(
+                hint: h,
+                onDone: () => g.hint.value = null,
+                onSkip: () {
+                  g.profile?.guide(false);
+                  g.hint.value = null;
+                }),
+      ),
       if (_map) MapView(world: g.world, me: g.me, explored: g.explored, onClose: () => _openMap(false)),
       ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.over == null ? const SizedBox.shrink() : GameOver(g: g, onLeave: widget.onLeave)),
     ]);

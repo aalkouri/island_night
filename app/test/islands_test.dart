@@ -220,6 +220,35 @@ void main() {
     p.x += 500;
     expect(w.trade(p, l, o('ammoP')).ok, isFalse);
   });
+  test("Rabbit Boots: two lucky rabbit's feet, and you run faster", () {
+    final (w, p) = start();
+    clear(w);
+    put(p, 1500, 0);
+    double ran() {
+      final x = p.x;
+      p.input
+        ..dx = 1
+        ..run = 1;
+      p.sta = p.staMost;
+      p.y = 0;
+      run(w, 1);
+      p.input.dx = p.input.run = 0;
+      return p.x - x;
+    }
+
+    w.res.clear();
+    final before = ran();
+    final l = w.loot.firstWhere((l) => l.trader == 1), o = w.offers(p, l).firstWhere((o) => o.id == 'boots');
+    put(p, l.tx + 20, l.ty);
+    p.bag
+      ..[DropKind.foot] = 2
+      ..[DropKind.pelt] = 2
+      ..[DropKind.scrap] = 2;
+    expect(w.trade(p, l, o).ok, isTrue);
+    expect([p.bag[DropKind.foot], w.hasOffer(p, o)], [0, true]);
+    put(p, 1500, 0);
+    expect(ran() / before, closeTo(1.25, .03));
+  });
   test('a tap on AIM fires the rifle after two seconds; changing weapon calls it off', () {
     final (w, p) = start();
     clear(w);

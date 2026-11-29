@@ -4,11 +4,12 @@ part of 'island_game.dart';
 const _structArt = {
   // picture, width on screen, how far below its middle it ends
   StructKind.bench: ('bench', 72.0, 10.0), StructKind.chest: ('chest', 58.0, 8.0), StructKind.pot: ('pot', 56.0, 8.0), StructKind.smelter: ('smelter', 62.0, 10.0), StructKind.spike: ('spike_trap', 56.0, 14.0),
+  StructKind.gun: ('turret_base', 50.0, 14.0), StructKind.flame: ('turret_base', 50.0, 14.0), StructKind.dish: ('dish', 108.0, 24.0),
 };
 const _tints = {'c': Color(0xffb08a62)}; // a cabin's
 
 extension StructPictures on IslandGame {
-  void _structPic(Canvas c, StructKind k, String mat, int rot, bool open, [Color? tint, Color? shade, double alpha = 1]) {
+  void _structPic(Canvas c, StructKind k, String mat, int rot, bool open, [Color? tint, Color? shade, double alpha = 1, double angle = 0]) {
     final p = Paint()..filterQuality = FilterQuality.medium;
     if (tint != null) {
       p
@@ -41,6 +42,12 @@ extension StructPictures on IslandGame {
         final im = art.spr[n]!;
         c.translate(0, foot);
         _pic(c, im, w, w * im.height / im.width, .5, 1, p);
+        if (!k.turret) break;
+        final head = art.spr[k == StructKind.gun ? 'turret_gun' : 'turret_flame']!;
+        c.translate(0, -foot - 30);
+        c.rotate(angle);
+        c.scale(1, math.cos(angle) < 0 ? -1 : 1); // (a side view: never upside down)
+        _pic(c, head, 60, 33, .38, .55, p);
     }
   }
 
@@ -61,6 +68,10 @@ extension StructPictures on IslandGame {
     } else if (r.build == StructKind.wall || r.build == StructKind.gate) {
       c.scale(size / (r.build == StructKind.gate ? 108 : 64));
       _structPic(c, r.build!, r.mat, 0, false);
+    } else if (r.build!.turret) {
+      c.scale(size / 72);
+      c.translate(-5, 16);
+      _structPic(c, r.build!, r.mat, 0, false);
     } else {
       fit(art.spr[_structArt[r.build]!.$1]!);
     }
@@ -73,7 +84,7 @@ extension StructPictures on IslandGame {
     c.translate(s.x + (s.hurtT > 1.75 ? math.sin(t * 70) * 1.5 : 0), s.y);
     final v = _sv[s], u = v?.t ?? 1.0;
     if (u < 1) c.scale(math.max(.1, 1 + 2.2 * math.pow(u - 1, 3) + 1.2 * math.pow(u - 1, 2)));
-    _structPic(c, s.kind, s.mat, s.rot, s.open, null, (v?.flash ?? 0) > 0 ? const Color(0xffffaaaa) : s.broken ? const Color(0xff6b5a4a) : null, s.broken ? .7 : 1); // a smashed door hangs dark
+    _structPic(c, s.kind, s.mat, s.rot, s.open, null, (v?.flash ?? 0) > 0 ? const Color(0xffffaaaa) : s.broken ? const Color(0xff6b5a4a) : null, s.broken ? .7 : 1, s.angle); // a smashed door hangs dark
     c.restore();
     if (s.kind == StructKind.pot || s.queue > 0) {
       final f = 1 + math.sin(t * 13 + s.x) * .1, smelter = s.kind == StructKind.smelter;
@@ -105,7 +116,7 @@ extension StructPictures on IslandGame {
     final col = world.problem(me, r) == null ? const Color(0xff8dff9a) : const Color(0xffff7a70);
     c.drawCircle(Offset.zero, r.build!.r, Paint()..color = col.withValues(alpha: .35));
     c.drawCircle(Offset.zero, r.build!.r, Paint()..style = PaintingStyle.stroke..strokeWidth = 2.5..color = col);
-    _structPic(c, r.build!, r.mat, rot, false, col);
+    _structPic(c, r.build!, r.mat, rot, false, col, null, 1, r.build!.turret ? me.facing : 0);
     c.restore();
   }
 }

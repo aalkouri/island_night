@@ -8,13 +8,15 @@ import 'account.dart';
 import 'campfire.dart';
 import 'picker.dart';
 import 'profile.dart';
+import 'quests.dart';
 import 'sim/world.dart';
 import 'ui.dart';
 
 /// The picture behind the title screens, with a framed panel on it.
 class TitlePage extends StatelessWidget {
-  const TitlePage({super.key, required this.children});
+  const TitlePage({super.key, required this.children, this.aside});
   final List<Widget> children;
+  final Widget? aside; // on the right, next to the panel
 
   @override
   Widget build(BuildContext context) => Localizations(
@@ -38,12 +40,18 @@ class TitlePage extends StatelessWidget {
                               padding: const EdgeInsets.all(12),
                               child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                                 SizedBox(height: 116, child: OverflowBox(maxWidth: 372, maxHeight: 140, child: Image.asset('assets/ui/logo.webp', width: 372, semanticLabel: 'Island Night'))), // its glow reaches further
-                                Container(
-                                  width: 350,
-                                  padding: const EdgeInsets.fromLTRB(28, 30, 28, 34),
-                                  decoration: const BoxDecoration(image: DecorationImage(image: ExactAssetImage('assets/ui/panel.webp', scale: 2), centerSlice: Rect.fromLTRB(22, 15, 302, 377), fit: BoxFit.fill)),
-                                  child: Column(children: children),
-                                ),
+                                Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  if (aside != null && box.maxWidth >= 660) const SizedBox(width: 142), // keeps the panel in the middle
+                                  Flexible(
+                                    child: Container(
+                                      width: 350,
+                                      padding: aside == null || box.maxWidth >= 520 ? const EdgeInsets.fromLTRB(28, 30, 28, 34) : const EdgeInsets.fromLTRB(17, 26, 17, 30),
+                                      decoration: const BoxDecoration(image: DecorationImage(image: ExactAssetImage('assets/ui/panel.webp', scale: 2), centerSlice: Rect.fromLTRB(22, 15, 302, 377), fit: BoxFit.fill)),
+                                      child: Column(children: children),
+                                    ),
+                                  ),
+                                  if (aside != null) Padding(padding: const EdgeInsets.only(left: 6, top: 6), child: aside),
+                                ]),
                               ]),
                             ),
                           ),
@@ -378,6 +386,7 @@ class _LobbyPageState extends State<LobbyPage> {
   late final _name = TextEditingController(text: widget.profile.name);
   late String _shown = widget.profile.name;
   bool _picking = false, _sure = false, _deleting = false;
+  late bool _quests = widget.profile.newQuests(); // they pop up once a day
   String _err = '';
   Profile get p => widget.profile;
   ClassDef get _c => p.owns(classById(p.last)) ? classById(p.last) : classes.first;
@@ -428,6 +437,13 @@ class _LobbyPageState extends State<LobbyPage> {
               const SizedBox(height: 14),
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [Btn('New game', _play, red: true), Btn('Keep it', () => setState(() => _sure = false))]),
             ]),
+          if (_quests)
+            Sheet(title: '📜 Daily quests', onClose: () => setState(() => _quests = false), children: [
+              Text('New quests every day. Finish them in your games to earn diamonds.', style: bold.copyWith(fontWeight: FontWeight.w500)),
+              QuestList(profile: p),
+              const SizedBox(height: 16),
+              Btn('Got it', () => setState(() => _quests = false), size: 17, pad: const EdgeInsets.symmetric(vertical: 12)),
+            ]),
           if (_deleting)
             Sheet(title: 'Delete your account?', onClose: () => setState(() => _deleting = false), children: [
               Text('This deletes your account for good, on the website too: your diamonds, classes, levels and saved games. It cannot be undone.', style: bold),
@@ -446,8 +462,8 @@ class _LobbyPageState extends State<LobbyPage> {
 
   Widget _page() {
     final c = _c, s = p.saved, go = widget.onContinue, why = _err.isEmpty && !p.signedIn ? p.message : _err; // the message: why you are signed out
-    return TitlePage(children: [
-      Text(widget.multi ? 'Multiplayer' : 'Single player', style: bold.copyWith(fontSize: 19)),
+    return TitlePage(aside: GestureDetector(onTap: () => setState(() => _quests = true), child: QuestBox(profile: p)), children: [
+      Text(widget.multi ? 'Multiplayer' : 'Single player', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 19)),
       const SizedBox(height: 4),
       _note(widget.multi ? 'Playing together is coming soon. For now you play on your own.' : 'Gather wood, keep the fire alive, survive the alien nights.'),
       const SizedBox(height: 12),
@@ -460,14 +476,14 @@ class _LobbyPageState extends State<LobbyPage> {
           setState(() => _picking = true);
         },
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: const BoxDecoration(image: DecorationImage(image: ExactAssetImage('assets/ui/classbtn.webp', scale: 3), centerSlice: Rect.fromLTRB(14, 11, 172, 43), fit: BoxFit.fill)),
           child: Row(children: [
             Image.asset('assets/sprites/cls_${c.id}_front.webp', width: 40, height: 44, filterQuality: FilterQuality.medium),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${c.name} · Lv ${p.level(c)}', style: bold.copyWith(fontSize: 16)),
+                FittedBox(fit: BoxFit.scaleDown, child: Text('${c.name} · Lv ${p.level(c)}', style: bold.copyWith(fontSize: 16))),
                 Text('Change Classes ▸', style: bold.copyWith(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xffffd54f))),
               ]),
             ),

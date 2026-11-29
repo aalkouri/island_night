@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import '../sim/shapes.dart';
 import '../sim/world.dart';
+import '../guide.dart';
 import '../profile.dart';
+import '../quests.dart';
 import 'art.dart';
 import 'map_view.dart';
 import 'sound.dart';
@@ -129,6 +131,9 @@ class IslandGame extends Game {
     for (final s in m['seen'] as List) {
       explored.cells.add(((s as List)[0] as int, s[1] as int));
     }
+    for (final s in m['areas'] as List? ?? const []) {
+      explored.areas.add((((s as List)[0] as num).toDouble(), (s[1] as num).toDouble(), (s[2] as num).toDouble()));
+    }
   }
 
   void _introduce() {
@@ -156,6 +161,8 @@ class IslandGame extends Game {
   final ValueNotifier<Panel?> panel = ValueNotifier(null);
   final ValueNotifier<Pool?> fishing = ValueNotifier(null); // reeling in a fish
   final ValueNotifier<Hud> hud = ValueNotifier(Hud());
+  final ValueNotifier<Hint?> hint = ValueNotifier(null); // the page of the guide being read
+  final Guide guide = Guide();
   final math.Random _r = math.Random();
   bool ready = false;
 
@@ -204,7 +211,7 @@ class IslandGame extends Game {
     }
     final k = me.slots[i], r = world.useSlot(me, i);
     if (r.ok) boatSlot = -1;
-    done(r, k == DropKind.campfire ? 'levelup' : k == DropKind.trap ? '' : 'cook');
+    done(r, k == DropKind.campfire ? 'levelup' : k == DropKind.trap || k == DropKind.gas ? '' : 'cook');
   }
 
   bool get _placingBoat => boatSlot >= 0 && boatSlot < me.slots.length && _boatLen.containsKey(me.slots[boatSlot]);
@@ -261,7 +268,7 @@ class IslandGame extends Game {
   void save() {
     bank();
     if (world.over || !ready) return;
-    profile?.saveGame({'day': world.night, 'cls': me.cls.id, 'world': world.save(), 'seen': [for (final (x, y) in explored.cells) [x, y]]});
+    profile?.saveGame({'day': world.night, 'cls': me.cls.id, 'world': world.save(), 'seen': [for (final (x, y) in explored.cells) [x, y]], 'areas': [for (final (x, y, r) in explored.areas) [x, y, r]]});
   }
 
   void pressAct(bool on) {
@@ -590,6 +597,17 @@ class IslandGame extends Game {
           }
         case GoneEv(:final x, :final y):
           _burst(_under, x, y, 10, 0xffe082, 90, .2);
+        case DishEv(:final x, :final y):
+          explored.areas.add((x, y, dishR));
+          sound?.play('levelup');
+          notice('📡 The satellite dish has filled in a huge part of your map!', 5);
+        case DidEv(:final player, :final what, :final n):
+          if (player != me.id) break;
+          for (final q in profile?.did(what, n) ?? const <Quest>[]) {
+            notice('📜 Quest done: ${q.text}!  +${q.gems} 💎', 5);
+            sound?.play('levelup');
+            sound?.play('coin');
+          }
         case AbilityEv(:final player):
           final w = _who[player];
           if (w != null) {
@@ -718,6 +736,7 @@ class IslandGame extends Game {
     _listen(dt, w);
     if ((_hudT -= dt) <= 0) {
       _hudT = .1;
+      guide.step(this, .1);
       if (t - _fpsT >= 1) {
         hud.value.fps = (_frames / (t - _fpsT)).round();
         hud.value.slowest = (_worst * 1000).round();

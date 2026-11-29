@@ -183,6 +183,7 @@ extension Sea on World {
     if (resNear(p.x, p.y).any((r) => hypot(r.x - p.x, r.y - p.y) < 140)) return _no('Too close to a tree, rock, bush or ore. Find a clearer spot.');
     p.slots.removeAt(i);
     fires.add(Fire(p.x, p.y, n, fuel: 120));
+    if (n > 0) events.add(DidEv(p.id, 'camp'));
     events.add(BuildEv(p.x, p.y));
     return _yes('Campfire lit! Feed it wood to keep it burning.');
   }
@@ -281,6 +282,7 @@ extension Sea on World {
     final k = [DropKind.fish1, DropKind.fish2, DropKind.fish3][q.kind - 1];
     p.lastFish = k;
     p.bag[k] = math.min(bagMax, p.bag[k]! + 1);
+    events.add(DidEv(p.id, 'fish'));
     return _yes('You caught a ${k.title.toLowerCase()}! ${q.left > 0 ? '${q.left} more in this pool.' : 'That was the last fish here.'} Cook it in a pot.');
   }
 }

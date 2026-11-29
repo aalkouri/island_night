@@ -10,8 +10,8 @@ T? _named<T extends Enum>(List<T> all, Object? name) => all.where((e) => e.name 
 
 extension Saving on World {
   Map<String, dynamic> save() => {
-        'v': saveVersion, 'code': code, 'map': map, 'clock': _round1(clock), 'night': night, 'scrap': scrapFound,
-        'fires': [for (final f in fires) [_round1(f.x), _round1(f.y), f.isl, _round1(f.fuel), f.lvl, _round1(f.slow)]],
+        'v': saveVersion, 'code': code, 'map': map, 'clock': _round1(clock), 'night': night, 'scrap': scrapFound, 'gas': true,
+        'fires': [for (final f in fires) [_round1(f.x), _round1(f.y), f.isl, _round1(f.fuel), f.lvl, _round1(f.slow), _round1(f.gas)]],
         'res': [for (final (i, r) in res.indexed) if (r.hp < r.kind.hp || r.kind != r.was) [i, r.kind.name, _round1(r.hp), _round1(r.regrow)]],
         'drops': [
           for (final d in drops) [d.kind.name, _round1(d.x), _round1(d.y), _round1(d.ttl)],
@@ -51,7 +51,8 @@ extension Saving on World {
     for (final f in rows('fires')) {
       fires.add(Fire(_d(f[0]), _d(f[1]), f[2] as int, fuel: _d(f[3]))
         ..lvl = f[4] as int
-        ..slow = _d(f[5]));
+        ..slow = _d(f[5])
+        ..gas = f.length > 6 ? _d(f[6]) : 0);
     }
     if (fires.isEmpty) throw const FormatException('no campfire');
     for (final r in rows('res')) {
@@ -62,6 +63,7 @@ extension Saving on World {
         ..hp = math.min(_d(r[2]), k.hp)
         ..regrow = _d(r[3]);
     }
+    if (m['gas'] == true) drops.clear(); // (older games get the canisters in their cabins now)
     for (final d in rows('drops')) {
       final k = _named(DropKind.values, d[0]);
       if (k != null) drops.add(Drop(_nextId++, k, _d(d[1]), _d(d[2]))..ttl = _d(d[3]));

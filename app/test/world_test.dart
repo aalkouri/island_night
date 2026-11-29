@@ -116,7 +116,7 @@ void main() {
     p.bag[DropKind.wood] = bagMax;
     w.drops.add(Drop(9, DropKind.wood, p.x, p.y));
     w.tick(1 / 30);
-    expect(w.drops.length, 1);
+    expect(w.drops.where((d) => d.kind == DropKind.wood).length, 1);
   });
   test('the rules are fast enough (an hour of play with 8 players)', () {
     final w = World('ABCD'), rnd = math.Random(1);

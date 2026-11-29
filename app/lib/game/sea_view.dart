@@ -342,7 +342,7 @@ extension _SeaPictures on IslandGame {
 
   void _drawBullets(Canvas c) {
     for (final b in world.bullets) {
-      final o = Offset(b.x + b.vx * _acc, b.y + b.vy * _acc + (b.kind == 3 ? gunUp : 0)), m = math.max(1, hypot(b.vx, b.vy)), d = Offset(b.vx / m, b.vy / m);
+      final o = Offset(b.x + b.vx * _acc, b.y + b.vy * _acc + (b.kind == 3 ? gunUp : b.kind == 4 ? -30 : 0)), m = math.max(1, hypot(b.vx, b.vy)), d = Offset(b.vx / m, b.vy / m);
       if (b.kind == 1) {
         c.drawLine(o - d * 14, o + d * 12, Paint()
           ..color = const Color(0xffc9a66b)

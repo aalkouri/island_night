@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'account.dart';
+import 'quests.dart';
 import 'sim/world.dart';
 
 class Profile extends ChangeNotifier {
@@ -18,6 +19,8 @@ class Profile extends ChangeNotifier {
   String message = ''; // for the sign-in screen
   double zoom = .85; // these two are this phone's, whoever is signed in
   bool muted = false;
+  final Quests quests = Quests()..turn(DateTime.now());
+  Set<String>? hints; // the pages of the guide already seen; none: no guide
   SharedPreferences? _store;
   Timer? _later;
 
@@ -34,6 +37,9 @@ class Profile extends ChangeNotifier {
       p.zoom = s.getDouble('zoom') ?? .85;
       p.muted = s.getBool('muted') ?? false;
       p._read();
+      final seen = s.getStringList('hints');
+      p.hints = seen != null ? {...seen} : p.best > 0 ? null : {}; // only for new players
+      if (seen != null && seen.contains('off')) p.hints = null;
     } catch (e) {
       debugPrint('Profile: $e');
     }
@@ -52,9 +58,12 @@ class Profile extends ChangeNotifier {
     try {
       if (j != null) _take(jsonDecode(j) as Map<String, dynamic>);
       if (g != null) saved = jsonDecode(g) as Map<String, dynamic>;
+      final d = _store?.getString('quests$_key');
+      quests.read(d == null ? null : jsonDecode(d) as Map<String, dynamic>);
     } catch (e) {
       debugPrint('Profile: $e');
     }
+    quests.turn(DateTime.now());
   }
 
   Map<String, dynamic> _json() => {'gems': gems, 'owned': [...owned], 'xp': {...xp}, 'last': last, 'best': best, 'name': name, 'at': at};
@@ -94,6 +103,40 @@ class Profile extends ChangeNotifier {
   void keepMuted(bool m) {
     muted = m;
     _store?.setBool('muted', m);
+  }
+
+  void seeHint(String h) {
+    hints?.add(h);
+    _store?.setStringList('hints', [...?hints]);
+  }
+
+  /// Starts the guide again, or turns it off.
+  void guide(bool on) {
+    hints = on ? {} : null;
+    _store?.setStringList('hints', on ? [] : ['off']);
+  }
+
+  /// Today's quests come up; whether they have not yet been shown today.
+  bool newQuests() {
+    quests.turn(DateTime.now());
+    if (quests.shown) return false;
+    quests.shown = true;
+    _keepQuests();
+    return true;
+  }
+
+  void _keepQuests() => _store?.setString('quests$_key', jsonEncode(quests.toJson()));
+
+  /// Something was done that may count towards a quest. The finished ones are paid out.
+  List<Quest> did(String what, int n) {
+    quests.turn(DateTime.now());
+    final before = [...quests.n], l = quests.count(what, n);
+    if (quests.n.indexed.any((e) => e.$2 != before[e.$1])) _keepQuests();
+    for (final q in l) {
+      gems += q.gems;
+    }
+    if (l.isNotEmpty) _save();
+    return l;
   }
 
   // ---- accounts ----

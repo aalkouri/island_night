@@ -31,7 +31,7 @@ class Fire {
   Fire(this.x, this.y, this.isl, {this.fuel = 150});
   final double x, y;
   final int isl;
-  double fuel, slow = 0; // slow: burning half as fast, seconds left
+  double fuel, slow = 0, gas = 0; // slow: burning half as fast, gas: a quarter slower; seconds left
   int lvl = 1;
   double get ring => campR(lvl);
   double get range => fuel > 0 ? campR(lvl) : 0;
@@ -64,7 +64,8 @@ enum DropKind {
   // these go into your 3 slots instead of the bag
   juice('🧃', 'Berry Juice', 'Heals 40 HP right away.'), steak('🍖', 'Steak Dinner', 'Heals 80 HP right away.'), tea('🍵', 'Berry Tea', '+25% movement speed for 60 seconds.'), trap('🪤', 'Trap'),
   fishc('🍤', 'Grilled Fish', 'Heals 50 HP, and a little more for 15 seconds.'), fishr('🥘', 'Fish Stew', 'Heals you to full, and keeps healing you for 30 seconds.'), fishl('🍣', 'Golden Sashimi', 'You take no damage at all for 10 seconds.'),
-  boat('⛵', 'Boat'), sloop('🚤', 'Sloop'), galleon('🛳️', 'Galleon'), campfire('🔥', 'Campfire');
+  boat('⛵', 'Boat'), sloop('🚤', 'Sloop'), galleon('🛳️', 'Galleon'), campfire('🔥', 'Campfire'),
+  gas('⛽', 'Gas canister', 'Fills a campfire right up, and it burns 25% slower for 2 minutes.');
 
   const DropKind(this.emoji, this.title, [this.about = '']);
 
@@ -172,6 +173,8 @@ class DiaEv extends Ev { DiaEv(this.player, this.n); final int player, n; }
 class XpEv extends Ev { XpEv(this.player, this.n); final int player, n; }
 class FloatEv extends Ev { FloatEv(this.player, this.text, this.color, [this.sound = '']); final int player, color; final String text, sound; } // rises from the player
 class GoneEv extends Ev { GoneEv(this.x, this.y); final double x, y; } // a trader's twin has left
+class DidEv extends Ev { DidEv(this.player, this.what, [this.n = 1]); final int player, n; final String what; } // counts towards a quest
+class DishEv extends Ev { DishEv(this.x, this.y); final double x, y; } // a satellite dish: the map round it
 class AbilityEv extends Ev { AbilityEv(this.player); final int player; }
 
 const int mapVersion = 3;
@@ -191,6 +194,7 @@ class World {
     for (final r in res) {
       _grid.putIfAbsent(cell(r.x, r.y), () => []).add(r);
     }
+    _leaveGas();
   }
 
   final String code;
@@ -292,6 +296,21 @@ class World {
     }
   }
 
+  /// In some cabins a gas canister stands on the floor, until someone takes it.
+  void _leaveGas() {
+    final rnd = seeded('$code#gas');
+    for (final c in cabins) {
+      if (rnd() >= .3) continue;
+      for (var t = 0; t < 20; t++) {
+        final x = (rnd() - .5) * (c.w - 120), y = (rnd() - .5) * (c.h - 120);
+        if (c.decor.any((d) => (d.x - x).abs() < d.w / 2 + 26 && (d.y - y).abs() < d.h / 2 + 26)) continue;
+        if (c.divs.any((d) => ((d.vertical ? x : y) - d.pos).abs() < 34)) continue;
+        drops.add(Drop(_nextId++, DropKind.gas, c.x + x, c.y + y)..ttl = 1e9);
+        break;
+      }
+    }
+  }
+
   Player addPlayer([ClassDef? cls, int xp = 0]) {
     final p = Player(_nextId++, cls ?? classes.first, xp), a = _rnd.nextDouble() * 6.283;
     p.x = math.cos(a) * 100;
@@ -321,6 +340,7 @@ class World {
       _mendDoors();
       for (final p in players) {
         _gainXp(p, 40 + 8 * (night - 1));
+        if (!p.down) events.add(DidEv(p.id, 'night'));
       }
     }
     var burn = 1.0;
@@ -329,7 +349,8 @@ class World {
     }
     burn *= math.min(2, 1 + 0.03 * math.max(0, night - 1));
     for (final f in fires) {
-      f.fuel = math.max(0, f.fuel - (phase == 0 ? 0.4 : 1) * burn * (f.slow > 0 ? .5 : 1) * dt);
+      f.fuel = math.max(0, f.fuel - (phase == 0 ? 0.4 : 1) * burn * (f.slow > 0 ? .5 : 1) * (f.gas > 0 ? .75 : 1) * dt);
+      f.gas = math.max(0, f.gas - dt);
       f.slow = math.max(0, f.slow - dt);
     }
     // what grows back: a thirtieth of everything each step, so a whole round takes a second
@@ -431,7 +452,7 @@ class World {
     if (run > 0 && p.sta > 0) {
       p.sta = math.max(0, p.sta - Sta.drain * run * dt);
       p.staWait = Sta.delay;
-      spd *= 1 + (Sta.sprint - 1) * run;
+      spd *= (1 + (Sta.sprint - 1) * run) * (p.gear.contains('bt') ? 1 + .25 * run : 1);
       if (p.sta <= 0) {
         p.tired = true;
         p.staWait = Sta.tiredDelay;
@@ -597,11 +618,13 @@ class World {
         p.bag[DropKind.wood] = wood - n;
         p.actWait = 0.3;
         events.add(FeedEv(f, false));
+        events.add(DidEv(p.id, 'feed'));
       } else if (f.lvl < fireMax && stone >= 10 * f.lvl) {
         p.bag[DropKind.stone] = stone - 10 * f.lvl;
         f.lvl++;
         p.actWait = 0.5;
         events.add(FeedEv(f, true));
+        events.add(DidEv(p.id, 'level'));
       }
       return;
     }
@@ -698,6 +721,7 @@ class World {
           if (d.kind == DropKind.scrap) scrapFound = true;
         }
         events.add(PickupEv(d, p.id));
+        events.add(DidEv(p.id, d.kind.name));
         return true;
       }
       return false;

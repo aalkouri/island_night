@@ -193,6 +193,7 @@ final Map<String, void Function(_Mix)> _recipes = {
   'smeltDone': (m) => m..tone(f: 880, dur: .35, type: 'square', gain: .12)..tone(f: 1318, dur: .45, type: 'triangle', gain: .14, when: .02)..noise(type: 'highpass', f: 4000, dur: .25, gain: .25)..tone(f: 160, f2: 90, dur: .2, type: 'triangle', gain: .3),
   'shot': (m) => m..noise(type: 'highpass', f: 1600, dur: .09, gain: .5, attack: .001)..noise(f: 500, f2: 150, q: .7, dur: .18, gain: .5, attack: .001)..tone(f: 190, f2: 55, dur: .14, type: 'triangle', gain: .4),
   'rifle': (m) => m..noise(type: 'highpass', f: 1100, dur: .14, gain: .55, attack: .001)..noise(type: 'lowpass', f: 900, f2: 120, q: .7, dur: .5, gain: .6, attack: .001)..tone(f: 130, f2: 38, dur: .3, gain: .6),
+  'flame': (m) => m..noise(f: 500, f2: 1500, q: .5, dur: .6, gain: .3, attack: .06)..noise(type: 'lowpass', f: 400, dur: .6, gain: .25, attack: .05),
   'reloadStart': (m) => m..noise(f: 2400, q: 2, dur: .05, gain: .22)..tone(f: 320, f2: 170, dur: .07, type: 'square', gain: .07),
   'reloadEnd': (m) => m..tone(f: 520, f2: 260, dur: .06, type: 'square', gain: .09)..noise(f: 1800, q: 1.5, dur: .06, gain: .26, when: .08)..tone(f: 900, f2: 560, dur: .05, type: 'square', gain: .07, when: .08),
   'boom': (m) => m..noise(type: 'lowpass', f: 1200, f2: 90, q: .6, dur: 1.1, gain: .7, attack: .005)..tone(f: 80, f2: 28, dur: .8, gain: .7)..noise(type: 'highpass', f: 2000, dur: .2, gain: .2),

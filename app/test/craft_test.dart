@@ -228,7 +228,7 @@ void main() {
     expect(w.cook(p, s, DropKind.steak).ok, isTrue);
     expect([p.bag[DropKind.food], p.bag[DropKind.meat]], [bagMax - 2, bagMax - 2]);
     run(w, .6);
-    for (final d in [...w.drops]) {
+    for (final d in [...w.drops.where((d) => d.kind != DropKind.gas)]) {
       p.x = d.x;
       p.y = d.y;
       w.tick(1 / 30);
@@ -240,7 +240,7 @@ void main() {
     p.slots.addAll([DropKind.tea, DropKind.juice, DropKind.juice]);
     w.drops.add(Drop(7000, DropKind.juice, p.x, p.y));
     w.tick(1 / 30);
-    expect(w.drops.length, 1); // no room
+    expect(w.drops.where((d) => d.kind != DropKind.gas).length, 1); // no room
     w.useSlot(p, 0);
     expect(p.tea, 60);
     w.tick(1 / 30);

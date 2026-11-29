@@ -117,10 +117,11 @@ class TraderDef {
 }
 
 const Map<int, TraderDef> traders = {
-  1: TraderDef('Pelt Trader', '🐺', 'Trades wolf pelts for armor.', [
+  1: TraderDef('Pelt Trader', '🐺', 'Trades wolf pelts for armor, and lucky rabbit\'s feet for boots.', [
     Offer('phood', 'Pelt Hood', '🧢', 'Head armor: take 10% less damage.', {DropKind.pelt: 4, DropKind.scrap: 3}, gear: 'ah'),
     Offer('plegs', 'Pelt Leggings', '👖', 'Leg armor: take 12% less damage.', {DropKind.pelt: 6, DropKind.scrap: 5}, gear: 'al'),
     Offer('pbody', 'Alpha Mantle', '🦺', 'Body armor: take 23% less damage. The strongest piece.', {DropKind.apelt: 1, DropKind.pelt: 8, DropKind.scrap: 8, DropKind.gold: 2}, gear: 'ab'),
+    Offer('boots', 'Rabbit Boots', '🥾', 'You run 25% faster.', {DropKind.foot: 2, DropKind.pelt: 2, DropKind.scrap: 2}, gear: 'bt'),
   ]),
   2: TraderDef('Fisherman', '🎣', 'Sells a fishing rod.', [
     Offer('rod', 'Fishing Rod', '🎣', 'Press ACT at the shore to fish, or next to a fish pool to catch what is in it.', {DropKind.scrap: 4, DropKind.gold: 1}, gear: 'rod'),
@@ -174,6 +175,17 @@ extension Places on World {
       if (n <= 0) return;
       p.bag[k] = p.bag[k]! + n;
       got.add('+$n ${k.said}');
+      if (k == DropKind.scrap) events.add(DidEv(p.id, 'scrap', n));
+    }
+
+    void gas(double chance) {
+      if (_rnd.nextDouble() >= chance) return;
+      got.add('+1 ⛽');
+      if (p.slots.length < slotCap(p)) {
+        p.slots.add(DropKind.gas);
+      } else {
+        _pending.add(_Pending(DropKind.gas, p.x, p.y, .4)); // no slot free: it stays at your feet
+      }
     }
 
     if (l.kind != 'chest') {
@@ -185,6 +197,7 @@ extension Places on World {
         got.add('+1 💎');
       }
       if (_rnd.nextDouble() < .35) _rnd.nextDouble() < .6 ? give(DropKind.ammoP, r2(6, 12)) : give(DropKind.ammoR, r2(3, 5));
+      gas(.08);
       return _opened(p, l, '', got);
     }
     give(DropKind.scrap, t == 1 ? r2(2, 4) : t == 2 ? r2(5, 8) : r2(9, 14));
@@ -198,12 +211,14 @@ extension Places on World {
       final m = t == 3 ? 2 : 1;
       _rnd.nextDouble() < .6 ? give(DropKind.ammoP, r2(6, 12) * m) : give(DropKind.ammoR, r2(3, 5) * m);
     }
+    gas(t == 1 ? .1 : t == 2 ? .15 : .25);
     _opened(p, l, '${['', 'Small', 'Silver', 'Golden'][t]} chest', got);
   }
 
   void _opened(Player p, Loot l, String name, List<String> got) {
     l.open = true;
     scrapFound = true;
+    events.add(DidEv(p.id, 'loot'));
     events.add(LootEv(l));
     final what = got.isEmpty ? 'Your bag is full' : got.join('  ');
     events.add(ToastEv(l.cab > 0 ? what : '$name: $what', p.id)); // in a cabin: only what you got
@@ -247,6 +262,7 @@ extension Places on World {
         _pending.add(_Pending(o.item!, x, y, .2));
       }
     }
+    events.add(DidEv(p.id, 'trade'));
     return _yes('Deal!');
   }
 

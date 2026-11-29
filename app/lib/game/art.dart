@@ -15,7 +15,7 @@ class Art {
   late Map<String, ui.Image> things; // around loot spots, in villages and in cabins (a cabin's furniture: 0 closed, 1 opened)
   late ui.FragmentProgram water, light;
 
-  static final names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'axe', 'pick', 'sword', 'spear', 'bench', 'chest', 'pot', 'smelter', 'spike_trap', 'wall', 'rock_wall', 'metal_wall', 'gate', 'rock_gate', 'metal_gate', 'steak', 'boat', 'boat_hull', 'oar0', 'oar1', 'sloop', 'galleon', for (final b in ['boat', 'sloop', 'galleon']) ...['${b}_front', '${b}_back'], 'cactus', 'pistol', 'rifle', 'scorpion', 'salamander', 'vulture',
+  static final names = ['tree', 'pine', 'rock', 'gold_ore', 'berry_bush', 'campfire', 'axe', 'pick', 'sword', 'spear', 'bench', 'chest', 'pot', 'smelter', 'spike_trap', 'turret_base', 'gas', 'dish', 'wall', 'rock_wall', 'metal_wall', 'gate', 'rock_gate', 'metal_gate', 'steak', 'boat', 'boat_hull', 'oar0', 'oar1', 'sloop', 'galleon', for (final b in ['boat', 'sloop', 'galleon']) ...['${b}_front', '${b}_back'], 'cactus', 'pistol', 'rifle', 'scorpion', 'salamander', 'vulture',
     for (final n in ['alien', 'spitter', 'brute', 'charger', 'villager', 'wolf', 'boar', 'rabbit', 'penguin', 'survivor', 'alpha_wolf', 'bear', 'mammoth', 'golem', 'imp', 'mage', 'zealot']) ...['${n}_front', '${n}_side', '${n}_back'],
   ];
   bool _loaded = false;
@@ -91,6 +91,8 @@ class Art {
       c.drawCircle(const Offset(20, 15), 4, Paint()..color = const Color(0xffd4a017));
     });
     things = await _things();
+    spr['turret_gun'] = await _draw(174, 96, (c) => _turretHead(c, false));
+    spr['turret_flame'] = await _draw(174, 96, (c) => _turretHead(c, true));
     drops = {
       DropKind.scrap: await _draw(26, 22, (c) {
         c.drawPath(Path()..addPolygon(const [Offset(3, 14), Offset(8, 4), Offset(17, 3), Offset(23, 10), Offset(19, 19), Offset(8, 20)], true), Paint()..color = const Color(0xff6f8796));
@@ -103,6 +105,7 @@ class Art {
       DropKind.boat: await _small('boat', 48, 32),
       DropKind.sloop: await _small('sloop', 48, 53),
       DropKind.galleon: await _small('galleon', 52, 57),
+      DropKind.gas: await _small('gas', 28, 34),
       DropKind.campfire: await _small('campfire', 44, 34),
       DropKind.fish1: await _fish(0xff5aa9d6, 0xffa9dcf5),
       DropKind.fish2: await _fish(0xff9a63d6, 0xffffb347),
@@ -156,6 +159,46 @@ class Art {
 
   Future<ui.Image> _small(String n, int w, int h) =>
       _draw(w, h, (c) => c.drawImageRect(spr[n]!, Rect.fromLTWH(0, 0, spr[n]!.width * 1.0, spr[n]!.height * 1.0), Rect.fromLTWH(0, 0, w * 1.0, h * 1.0), Paint()..filterQuality = FilterQuality.medium));
+
+  /// The part of a turret that turns, seen from the side, pointing right.
+  static void _turretHead(Canvas c, bool flame) {
+    const ink = Color(0xff1d1a1c);
+    void part(Path p, int col, [int? light]) {
+      final b = p.getBounds();
+      c.drawPath(p, Paint()..shader = ui.Gradient.linear(b.topCenter, b.bottomCenter, [Color(light ?? col), Color(col)]));
+      c.drawPath(p, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeJoin = StrokeJoin.round
+        ..color = ink);
+    }
+
+    Path box(double l, double t, double r, double b, double rad) => Path()..addRRect(RRect.fromLTRBR(l, t, r, b, Radius.circular(rad)));
+    if (flame) {
+      part(box(6, 8, 78, 36, 14), 0xffa3231c, 0xffe8584a); // the canister
+      part(box(30, 5, 38, 39, 3), 0xff5c5f63, 0xff9aa0a6);
+      part(box(100, 40, 146, 60, 5), 0xff6b3f1f, 0xffc98a4e);
+      part(Path()..addPolygon(const [Offset(140, 40), Offset(168, 28), Offset(168, 72), Offset(140, 60)], true), 0xff26282b, 0xff585d63);
+      part(Path()..moveTo(72, 22)..quadraticBezierTo(112, 14, 114, 42)..lineTo(104, 42)..quadraticBezierTo(102, 28, 72, 32)..close(), 0xff8f5527, 0xffd79a5b);
+    } else {
+      part(box(96, 32, 168, 44, 4), 0xff2b2f34, 0xff6a7078);
+      part(box(96, 54, 168, 66, 4), 0xff2b2f34, 0xff6a7078);
+      part(box(152, 29, 169, 69, 5), 0xff24272b, 0xff4d535a);
+      part(Path()..addOval(const Rect.fromLTRB(20, 52, 72, 93)), 0xff4a3a24, 0xff8a7043); // the drum of rounds
+      c.drawCircle(const Offset(46, 73), 7, Paint()..color = ink);
+    }
+    part(box(26, 30, 108, 70, 9), 0xff59646e, 0xffaab6c0);
+    for (final o in const [Offset(36, 40), Offset(36, 60), Offset(98, 40), Offset(98, 60)]) {
+      c.drawCircle(o, 3.2, Paint()..color = ink);
+    }
+    c.drawLine(const Offset(44, 37), const Offset(86, 37), Paint()
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0x66ffffff));
+    c.drawCircle(const Offset(68, 51), 10, Paint()..color = ink);
+    c.drawCircle(const Offset(68, 51), 7, Paint()..color = Color(flame ? 0xffff6a2a : 0xffffc04a));
+    c.drawCircle(const Offset(65.5, 48.5), 2.4, Paint()..color = const Color(0xccffffff));
+  }
 
   static Future<ui.Image> _pelt(int dark, int light) => _draw(30, 26, (c) {
         c.drawPath(Path()..addPolygon(const [Offset(4, 3), Offset(11, 6), Offset(19, 6), Offset(26, 3), Offset(24, 12), Offset(28, 22), Offset(20, 19), Offset(15, 25), Offset(10, 19), Offset(2, 22), Offset(6, 12)], true), Paint()..color = Color(dark));

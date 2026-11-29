@@ -176,6 +176,12 @@ extension _Feel on IslandGame {
       v.flash = s.hp < v.hp ? .12 : math.max(0, v.flash - dt);
       v.hp = s.hp;
       if ((s.x - camX).abs() > 900 || (s.y - camY).abs() > 900) continue;
+      if (s.kind == StructKind.flame && s.firing > 0) {
+        for (var i = 0; i < 3; i++) {
+          final a = s.angle + _rnd(-.28, .28), sp = _rnd(230, 330);
+          _emit(_over, s.x + math.cos(s.angle) * 34, s.y - 30 + math.sin(s.angle) * 34, math.cos(a) * sp, math.sin(a) * sp, _rnd(.35, .6), .12, .4, i == 0 ? 0xffe082 : 0xff7a1a, .75);
+        }
+      }
       if (s.kind == StructKind.pot && (v.puff -= dt) <= 0) {
         v.puff = .22;
         _emit(_smoke, s.x + _rnd(-8, 8), s.y - 34, _rnd(-6, 6), _rnd(-30, -16), 1.3, .12, .4, 0xffffff, .28);

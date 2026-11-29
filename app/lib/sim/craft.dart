@@ -3,12 +3,13 @@ part of 'world.dart';
 
 /// What can be put up in or near the camp.
 enum StructKind {
-  bench(30, 0), chest(26, 0), pot(24, 0), smelter(30, 0), wall(24, 150), gate(52, 50), spike(30, 120), trap(18, 0), cwall(11, 0);
+  bench(30, 0), chest(26, 0), pot(24, 0), smelter(30, 0), wall(24, 150), gate(52, 50), spike(30, 120), trap(18, 0), cwall(11, 0), gun(20, 260), flame(20, 320), dish(34, 0);
 
   const StructKind(this.r, this.hp);
   final double r, hp;
   bool get station => index <= smelter.index; // has a menu
   bool get flat => this == spike || this == trap; // walked over
+  bool get turret => this == gun || this == flame;
   bool get turns => this == wall || this == gate;
   double get fireClear => 46 + r + 10; // how far its middle must be from the fire
 }
@@ -33,9 +34,10 @@ class Struct {
   final Map<DropKind, int> items = {}; // what is in a chest
   int queue = 0; // scrap still to be smelted
   double progress = 0;
+  double angle = 0, cd = 0, firing = 0; // a turret: where it points, until its next shot, how long its flame still shows
 
   bool get solid => !kind.flat && !(kind == StructKind.gate && open);
-  bool get blocks => kind == StructKind.wall || kind == StructKind.cwall || (kind == StructKind.gate && !open);
+  bool get blocks => kind.turret || kind == StructKind.wall || kind == StructKind.cwall || (kind == StructKind.gate && !open);
 
   /// The nearest point of its solid body, and how wide that is. A gate is a 104-long bar, a cabin's wall any length; the rest are round.
   (double, double, double) solidAt(double px, double py) {
@@ -51,18 +53,18 @@ class Struct {
 }
 
 class Recipe {
-  const Recipe(this.id, this.name, this.emoji, this.about, {this.build, this.gear, this.item, this.mat = '', this.hp, this.max = 99, this.wood = 0, this.stone = 0, this.scrap = 0});
+  const Recipe(this.id, this.name, this.emoji, this.about, {this.build, this.gear, this.item, this.mat = '', this.hp, this.max = 99, this.wood = 0, this.stone = 0, this.scrap = 0, this.gold = 0, this.gas = 0});
   final String id, name, emoji, about, mat;
   final StructKind? build;
   final String? gear;
   final DropKind? item;
   final double? hp;
-  final int max, wood, stone, scrap;
-  Map<DropKind, int> get cost => {if (wood > 0) DropKind.wood: wood, if (stone > 0) DropKind.stone: stone, if (scrap > 0) DropKind.scrap: scrap};
+  final int max, wood, stone, scrap, gold, gas;
+  Map<DropKind, int> get cost => {if (wood > 0) DropKind.wood: wood, if (stone > 0) DropKind.stone: stone, if (scrap > 0) DropKind.scrap: scrap, if (gold > 0) DropKind.gold: gold, if (gas > 0) DropKind.gas: gas};
   bool get turns => build?.turns ?? false;
 
   /// Which part of the crafting menu it is in.
-  String get section => gear != null ? 'Tools' : build == StructKind.wall || build == StructKind.gate || build == StructKind.spike || item == DropKind.trap ? 'Defensive Structures' : 'Crafts';
+  String get section => gear != null ? 'Tools' : build == StructKind.wall || build == StructKind.gate || build == StructKind.spike || (build?.turret ?? false) || item == DropKind.trap ? 'Defensive Structures' : 'Crafts';
 }
 
 const recipeSections = ['Tools', 'Crafts', 'Defensive Structures'];
@@ -85,6 +87,9 @@ const List<Recipe> recipes = [
   Recipe('campfire', 'Campfire', '🔥', 'Goes into a slot. Tap it to light a fire where you stand on an outer island, away from the shore. One per island. It works just like the fire at home.', item: DropKind.campfire, wood: 25, stone: 10),
   Recipe('metalwall', 'Metal Wall', '⬜', 'Three times as tough as a rock wall.', build: StructKind.wall, mat: 'm', hp: 1350, max: 60, scrap: 4),
   Recipe('metalgate', 'Metal Gate', '🔩', 'Three times as tough as a rock gate.', build: StructKind.gate, mat: 'm', hp: 450, max: 8, scrap: 8),
+  Recipe('gunturret', 'Gun Turret', '🔫', 'Shoots whatever attacks the camp, from far away. Enemies can break it.', build: StructKind.gun, max: 4, wood: 15, stone: 15, scrap: 20),
+  Recipe('flameturret', 'Flamethrower Turret', '🔥', 'Burns everything that comes close. Needs a gas canister, from a cabin or a chest.', build: StructKind.flame, max: 3, stone: 20, scrap: 15, gas: 1),
+  Recipe('dish', 'Satellite Dish', '📡', 'Shows a huge part of the map around it, about three islands across every way.', build: StructKind.dish, max: 1, wood: 120, stone: 120, scrap: 150, gold: 30),
 ];
 
 const Map<DropKind, Map<DropKind, int>> foods = {
@@ -97,7 +102,7 @@ const Map<DropKind, Map<DropKind, int>> foods = {
 };
 
 const int slotMax = 3, chestCap = 500, smeltCost = 5, smeltQueue = 5;
-const double smeltSec = 10, reach = 62, placeAhead = 58, trapSec = 20;
+const double smeltSec = 10, reach = 62, placeAhead = 58, trapSec = 20, gasSec = 120, dishR = 15000; // dishR: how far a satellite dish sees
 const List<DropKind> chestTakes = [DropKind.wood, DropKind.stone, DropKind.food, DropKind.scrap];
 
 typedef Result = ({bool ok, String msg});
@@ -110,12 +115,15 @@ extension Crafting on World {
   bool near(Player p, Struct s) => structs.contains(s) && hypot(p.x - s.x, p.y - s.y) < s.kind.r + reach + 30;
 
   /// How much of something you can use: your bag, then the chests.
-  int pool(Player p, DropKind k) => structs.fold(p.bag[k]!, (n, s) => n + (s.items[k] ?? 0));
+  int pool(Player p, DropKind k) => structs.fold(p.bag[k]! + (k.item ? p.slots.where((q) => q == k).length : 0), (n, s) => n + (s.items[k] ?? 0));
   bool canPay(Player p, Map<DropKind, int> cost) => cost.entries.every((e) => pool(p, e.key) >= e.value);
 
   void _pay(Player p, Map<DropKind, int> cost) {
     for (final e in cost.entries) {
       var need = e.value;
+      while (e.key.item && need > 0 && p.slots.remove(e.key)) {
+        need--;
+      }
       final own = math.min(p.bag[e.key]!, need);
       p.bag[e.key] = p.bag[e.key]! - own;
       need -= own;
@@ -177,9 +185,11 @@ extension Crafting on World {
       _pending.add(_Pending(r.item!, p.x + 30, p.y + 30, .2));
       return _yes('${r.name} crafted - your slots are full, so it dropped on the floor.');
     }
+    if (r.build == StructKind.wall || r.build == StructKind.gate) events.add(DidEv(p.id, 'wall'));
     final (x, y) = placeSpot(p);
     structs.add(Struct(_nextId++, r.build!, x, y, mat: r.mat, hp: r.hp, rot: r.turns ? rot % 8 : 0));
     events.add(BuildEv(x, y));
+    if (r.build == StructKind.dish) events.add(DishEv(x, y));
     return _yes(r.id == 'bench' ? 'Crafting bench placed! More recipes unlocked.' : '${r.name} placed.');
   }
 
@@ -235,6 +245,7 @@ extension Crafting on World {
     _pay(p, cost);
     _pop(dish, s);
     events.add(StationEv('cook', s.x, s.y));
+    events.add(DidEv(p.id, 'cook'));
     return _yes('${dish.title} popped out of the pot!');
   }
 
@@ -249,6 +260,12 @@ extension Crafting on World {
         if (structs.any((s) => s.kind == StructKind.trap && hypot(s.x - p.x, s.y - p.y) < 36)) return _no('There is already a trap here.');
         structs.add(Struct(_nextId++, StructKind.trap, p.x, p.y));
         events.add(BuildEv(p.x, p.y));
+      case DropKind.gas:
+        final f = fireNear(p.x, p.y, 120);
+        if (f == null) return _no('Stand next to a campfire to pour it in.');
+        f.fuel = fuelMax(f.lvl);
+        f.gas = gasSec;
+        events.add(FeedEv(f, false));
       case DropKind.juice:
         p.hp = math.min(p.maxHp, p.hp + 40);
       case DropKind.steak:
@@ -271,7 +288,7 @@ extension Crafting on World {
         return _no('');
     }
     p.slots.removeAt(i);
-    return _yes(k == DropKind.trap ? 'Trap set.' : k == DropKind.tea ? '${k.title}: +25% speed for a minute' : k == DropKind.fishl ? '${k.title}: nothing can hurt you for 10 seconds' : '${k.title}: healed');
+    return _yes(k == DropKind.trap ? 'Trap set.' : k == DropKind.gas ? 'The fire is full, and burns slower for 2 minutes.' : k == DropKind.tea ? '${k.title}: +25% speed for a minute' : k == DropKind.fishl ? '${k.title}: nothing can hurt you for 10 seconds' : '${k.title}: healed');
   }
 
   void _stepStructs(double dt) {
@@ -283,6 +300,7 @@ extension Crafting on World {
         _pop(DropKind.scrap, s);
         events.add(StationEv('smeltDone', s.x, s.y));
       }
+      if (s.kind.turret) _stepTurret(s, dt);
       if (s.kind != StructKind.spike) continue;
       for (final m in mobs) {
         if (m.hp <= 0 || m.kind == MobKind.charger || m.kind.prey || m.air || hypot(m.x - s.x, m.y - s.y) > 36 || (m.spikeT -= dt) > 0) continue;
@@ -295,6 +313,59 @@ extension Crafting on World {
       }
     }
     structs.removeWhere((s) => s.dead);
+  }
+
+  bool _foe(Mob m) => m.hp > 0 && m.kind != MobKind.charger && (m.kind.night || m.kind.raider || m.kind.beast && m.state == 1);
+
+  /// A turret you built: a gun with a long range, or a flame close by.
+  void _stepTurret(Struct s, double dt) {
+    final fire = s.kind == StructKind.flame;
+    s.cd -= dt;
+    s.firing = math.max(0, s.firing - dt);
+    if (s.cd > 0) return;
+    Mob? best;
+    var bd = fire ? 170.0 : 420.0;
+    for (final m in mobs) {
+      if (!_foe(m)) continue;
+      final d = hypot(m.x - s.x, m.y - s.y);
+      if (d < bd) {
+        bd = d;
+        best = m;
+      }
+    }
+    if (best == null) {
+      s.cd = .1;
+      return;
+    }
+    s.angle = math.atan2(best.y - s.y, best.x - s.x);
+    Player? owner; // whoever is nearest is paid for it
+    var od = 1e9;
+    for (final p in players) {
+      final d = hypot(p.x - s.x, p.y - s.y);
+      if (d < od) {
+        od = d;
+        owner = p;
+      }
+    }
+    if (!fire) {
+      s.cd = .7;
+      s.firing = .12;
+      bullets.add(Bullet(s.x, s.y, math.cos(s.angle) * 800, math.sin(s.angle) * 800, 12, .65, owner?.id ?? 0, 4));
+      events.add(StationEv('shot', s.x, s.y));
+      return;
+    }
+    if (s.firing <= .05) events.add(StationEv('flame', s.x, s.y));
+    s.cd = .25;
+    s.firing = .4;
+    for (final m in mobs) {
+      if (!_foe(m) || hypot(m.x - s.x, m.y - s.y) > 190 || angDiff(math.atan2(m.y - s.y, m.x - s.x), s.angle).abs() > .45) continue;
+      m.hp -= 8;
+      if (m.hp > 0) {
+        events.add(MobHitEv(m));
+      } else if (owner != null) {
+        _credit(owner, m);
+      }
+    }
   }
 
   void _hitWall(Struct s, double dmg) {

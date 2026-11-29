@@ -10,6 +10,10 @@ const double mapCell = 250;
 /// Which parts of the world have been seen.
 class Explored {
   final Set<(int, int)> cells = {};
+  final List<(double, double, double)> areas = []; // seen by satellite dishes: middle and radius
+
+  bool has(double x, double y) => cells.contains(((x / mapCell).round(), (y / mapCell).round())) || areas.any((a) => hypot(x - a.$1, y - a.$2) < a.$3);
+
   void visit(double x, double y, [int n = 1]) {
     final cx = (x / mapCell).round(), cy = (y / mapCell).round();
     for (var i = -n; i <= n; i++) {
@@ -212,6 +216,9 @@ class _MapPainter extends CustomPainter {
       final (ux, uy) = homeDir(i.x, i.y);
       c.drawCircle(Offset(i.x + ux * i.r * .85, i.y + uy * i.r * .85), i.r * .42, white);
     }
+    for (final (x, y, r) in seen.areas) {
+      c.drawCircle(Offset(x, y), r, white);
+    }
     c.drawPoints(ui.PointMode.points, [for (final (x, y) in seen.cells) Offset(x * mapCell, y * mapCell)], white
       ..strokeWidth = mapCell * 3.8
       ..strokeCap = StrokeCap.round);
@@ -228,7 +235,7 @@ class _MapPainter extends CustomPainter {
 
     for (final l in world.loot) {
       final d = traders[l.trader];
-      if (d == null || !seen.cells.contains(((l.tx / mapCell).round(), (l.ty / mapCell).round()))) continue;
+      if (d == null || !seen.has(l.tx, l.ty)) continue;
       final o = at(l.tx, l.ty);
       c.drawCircle(o, 22, Paint()..color = const Color(0xe60b1a2a));
       c.drawCircle(o, 22, Paint()..style = PaintingStyle.stroke..strokeWidth = 3..color = const Color(0xffffd000));
@@ -239,6 +246,9 @@ class _MapPainter extends CustomPainter {
       c.drawCircle(o, 14, Paint()..color = const Color(0xe60b1a2a));
       c.drawCircle(o, 14, Paint()..style = PaintingStyle.stroke..strokeWidth = 2.5..color = Color(me.boat == b ? 0xffffd000 : 0xff4fc3f7));
       icon(b.kind.emoji, o, 16);
+    }
+    for (final s in world.structs) {
+      if (s.kind == StructKind.dish) icon('📡', at(s.x, s.y), 20);
     }
     for (final fire in world.fires) {
       final f = at(fire.x, fire.y), k = (fire.fuel / fuelMax(fire.lvl)).clamp(0.0, 1.0);

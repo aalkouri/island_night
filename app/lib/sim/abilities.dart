@@ -296,6 +296,8 @@ extension Battle on World {
   void _credit(Player p, Mob m) {
     kills[m.kind] = (kills[m.kind] ?? 0) + 1;
     _gainXp(p, m.kind.xp);
+    final what = m.kind.night ? 'alien' : m.kind.raider ? 'raider' : m.kind.prey || m.kind == MobKind.boar ? 'prey' : m.kind == MobKind.wolf || m.kind == MobKind.alpha || m.kind == MobKind.bear ? 'beast' : '';
+    if (what.isNotEmpty) events.add(DidEv(p.id, what));
     if (!m.kind.prey && ++p.kills % 10 == 0) _award(p, 1, 'kills');
   }
 
