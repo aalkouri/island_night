@@ -14,7 +14,7 @@ class Profile extends ChangeNotifier {
   final Set<String> owned = {};
   final Map<String, int> xp = {};
   String last = classes.first.id, name = '', email = '', token = '';
-  bool guest = false, inf = false; // guest: chose to play without an account; inf: a test account with everything
+  bool inf = false; // a test account with everything
   String message = ''; // for the sign-in screen
   double zoom = .85; // these two are this phone's, whoever is signed in
   bool muted = false;
@@ -31,7 +31,6 @@ class Profile extends ChangeNotifier {
       final s = p._store = await SharedPreferences.getInstance();
       p.token = s.getString('token') ?? '';
       p.email = p.token.isEmpty ? '' : s.getString('email') ?? '';
-      p.guest = s.getBool('guest') ?? false;
       p.zoom = s.getDouble('zoom') ?? .85;
       p.muted = s.getBool('muted') ?? false;
       p._read();
@@ -105,12 +104,10 @@ class Profile extends ChangeNotifier {
     final before = _json(), game = saved, wasGuest = email.isEmpty, first = _store?.getString('profile:$mail') == null;
     email = mail;
     token = tok;
-    guest = false;
     message = '';
     _store
       ?..setString('token', tok)
-      ..setString('email', mail)
-      ..remove('guest');
+      ..setString('email', mail);
     _read();
     if (first && wasGuest && r['ok'] == true && r['app'] == null && (before['at'] as int) > 0) {
       _take(before);
@@ -147,13 +144,12 @@ class Profile extends ChangeNotifier {
   void signOut([String why = '']) {
     _later?.cancel();
     if (why.isEmpty && signedIn) Account.post('/api/auth/logout', {'token': token});
+    if (why.isEmpty) Account.googleOut();
     token = email = '';
-    guest = false;
     message = why;
     _store
       ?..remove('token')
-      ..remove('email')
-      ..remove('guest');
+      ..remove('email');
     _read();
     notifyListeners();
   }
@@ -167,13 +163,6 @@ class Profile extends ChangeNotifier {
       ..remove('game$_key');
     signOut('Your account was deleted.');
     return '';
-  }
-
-  void playAsGuest() {
-    guest = true;
-    message = '';
-    _store?.setBool('guest', true);
-    notifyListeners();
   }
 
   // ---- progress ----

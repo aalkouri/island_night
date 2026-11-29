@@ -1,6 +1,7 @@
-// The screens before a game: signing in, and the title screen with your name, class and diamonds.
+// The screens before a game: the front page, signing in for multiplayer, and your name, class and diamonds.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' show DefaultMaterialLocalizations, InputBorder, InputDecoration, Material, MaterialType, TextField;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'account.dart';
@@ -28,19 +29,24 @@ class TitlePage extends StatelessWidget {
                 child: SafeArea(
                   child: Column(children: [
                     Expanded(
-                      child: Align(
-                        alignment: Alignment.bottomCenter, // right above the fire
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(children: [
-                            SizedBox(height: 116, child: OverflowBox(maxWidth: 372, maxHeight: 140, child: Image.asset('assets/ui/logo.webp', width: 372, semanticLabel: 'Island Night'))), // its glow reaches further
-                            Container(
-                              width: 350,
-                              padding: const EdgeInsets.fromLTRB(28, 30, 28, 34),
-                              decoration: const BoxDecoration(image: DecorationImage(image: ExactAssetImage('assets/ui/panel.webp', scale: 2), centerSlice: Rect.fromLTRB(22, 15, 302, 377), fit: BoxFit.fill)),
-                              child: Column(children: children),
+                      // the logo at the top, the panel right above the fire, and whatever room there is between them
+                      child: LayoutBuilder(
+                        builder: (_, box) => SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: box.maxHeight, minWidth: box.maxWidth),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                                SizedBox(height: 116, child: OverflowBox(maxWidth: 372, maxHeight: 140, child: Image.asset('assets/ui/logo.webp', width: 372, semanticLabel: 'Island Night'))), // its glow reaches further
+                                Container(
+                                  width: 350,
+                                  padding: const EdgeInsets.fromLTRB(28, 30, 28, 34),
+                                  decoration: const BoxDecoration(image: DecorationImage(image: ExactAssetImage('assets/ui/panel.webp', scale: 2), centerSlice: Rect.fromLTRB(22, 15, 302, 377), fit: BoxFit.fill)),
+                                  child: Column(children: children),
+                                ),
+                              ]),
                             ),
-                          ]),
+                          ),
                         ),
                       ),
                     ),
@@ -119,6 +125,47 @@ class PlayBtn extends StatelessWidget {
       );
 }
 
+/// Google's button, the way Google wants it to look.
+class GoogleBtn extends StatelessWidget {
+  const GoogleBtn(this.onTap, {super.key});
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: Opacity(
+          opacity: onTap == null ? .6 : 1,
+          child: Container(
+            width: 250,
+            height: 48,
+            decoration: BoxDecoration(color: const Color(0xffffffff), borderRadius: BorderRadius.circular(24)),
+            child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              CustomPaint(size: Size.square(20), painter: _GoogleG()),
+              SizedBox(width: 12),
+              Flexible(child: FittedBox(child: Text('Sign in with Google', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xff1f1f1f), decoration: TextDecoration.none)))),
+            ]),
+          ),
+        ),
+      );
+}
+
+class _GoogleG extends CustomPainter {
+  const _GoogleG();
+
+  @override
+  void paint(Canvas c, Size s) {
+    c.scale(s.width / 48);
+    void part(int color, Path p) => c.drawPath(p..close(), Paint()..color = Color(color));
+    part(0xffea4335, Path()..moveTo(24, 9.5)..relativeCubicTo(3.54, 0, 6.71, 1.22, 9.21, 3.6)..relativeLineTo(6.85, -6.85)..cubicTo(35.9, 2.38, 30.47, 0, 24, 0)..cubicTo(14.62, 0, 6.51, 5.38, 2.56, 13.22)..relativeLineTo(7.98, 6.19)..cubicTo(12.43, 13.72, 17.74, 9.5, 24, 9.5));
+    part(0xff4285f4, Path()..moveTo(46.98, 24.55)..relativeCubicTo(0, -1.57, -.15, -3.09, -.38, -4.55)..lineTo(24, 20)..relativeLineTo(0, 9.02)..relativeLineTo(12.94, 0)..relativeCubicTo(-.58, 2.96, -2.26, 5.48, -4.78, 7.18)..relativeLineTo(7.73, 6)..relativeCubicTo(4.51, -4.18, 7.09, -10.36, 7.09, -17.65));
+    part(0xfffbbc05, Path()..moveTo(10.53, 28.59)..relativeCubicTo(-.48, -1.45, -.76, -2.99, -.76, -4.59)..relativeCubicTo(0, -1.6, .27, -3.14, .76, -4.59)..relativeLineTo(-7.98, -6.19)..cubicTo(.92, 16.46, 0, 20.12, 0, 24)..relativeCubicTo(0, 3.88, .92, 7.54, 2.56, 10.78)..relativeLineTo(7.97, -6.19));
+    part(0xff34a853, Path()..moveTo(24, 48)..relativeCubicTo(6.48, 0, 11.93, -2.13, 15.89, -5.81)..relativeLineTo(-7.73, -6)..relativeCubicTo(-2.15, 1.45, -4.92, 2.3, -8.16, 2.3)..relativeCubicTo(-6.26, 0, -11.57, -4.22, -13.47, -9.91)..relativeLineTo(-7.98, 6.19)..cubicTo(6.51, 42.62, 14.62, 48, 24, 48));
+  }
+
+  @override
+  bool shouldRepaint(_GoogleG old) => false;
+}
+
 Widget _link(String s, VoidCallback f) => GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: f,
@@ -131,9 +178,72 @@ Widget _link(String s, VoidCallback f) => GestureDetector(
 const _gap = SizedBox(height: 10);
 Widget _note(String s, [double size = 13]) => Text(s, textAlign: TextAlign.center, style: bold.copyWith(fontSize: size, fontWeight: FontWeight.w500, color: const Color(0xd9ffffff)));
 
-class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.profile});
+enum TitleAt { front, single, multi }
+
+/// The front page and what its two buttons lead to.
+class TitleScreens extends StatefulWidget {
+  const TitleScreens({super.key, required this.profile, required this.onPlay, this.onContinue, this.lastRun = '', this.at = TitleAt.front, this.onAt});
   final Profile profile;
+  final ValueChanged<ClassDef> onPlay;
+  final VoidCallback? onContinue;
+  final String lastRun;
+  final TitleAt at; // where to begin
+  final ValueChanged<TitleAt>? onAt;
+
+  @override
+  State<TitleScreens> createState() => _TitleScreensState();
+}
+
+class _TitleScreensState extends State<TitleScreens> {
+  late TitleAt _at = widget.at;
+  Profile get p => widget.profile;
+
+  void _go(TitleAt to) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (to == TitleAt.front) p.message = '';
+    setState(() => _at = to);
+    widget.onAt?.call(to);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: p,
+        builder: (_, _) => switch (_at) {
+          TitleAt.front => FrontPage(onSingle: () => _go(TitleAt.single), onMulti: () => _go(TitleAt.multi)),
+          TitleAt.multi when !p.signedIn => LoginPage(profile: p, onBack: () => _go(TitleAt.front), onSingle: () => _go(TitleAt.single)),
+          _ => LobbyPage( // your character: straight away for single player, and for multiplayer once signed in
+              key: ValueKey('$_at ${p.email}'),
+              profile: p,
+              multi: _at == TitleAt.multi,
+              lastRun: widget.lastRun,
+              onPlay: widget.onPlay,
+              onContinue: widget.onContinue,
+              onBack: () => _go(TitleAt.front),
+              onSignIn: () => _go(TitleAt.multi),
+              onSingle: () => _go(TitleAt.single),
+            ),
+        },
+      );
+}
+
+class FrontPage extends StatelessWidget {
+  const FrontPage({super.key, required this.onSingle, required this.onMulti});
+  final VoidCallback onSingle, onMulti;
+
+  @override
+  Widget build(BuildContext context) => TitlePage(children: [
+        const SizedBox(height: 6),
+        PlayBtn('SINGLE PLAYER', onSingle, width: 250, size: 19),
+        const SizedBox(height: 16),
+        PlayBtn('MULTIPLAYER', onMulti, width: 250, size: 19),
+        const SizedBox(height: 6),
+      ]);
+}
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key, required this.profile, required this.onBack, required this.onSingle});
+  final Profile profile;
+  final VoidCallback onBack, onSingle;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -169,6 +279,35 @@ class _LoginPageState extends State<LoginPage> {
     });
   }
 
+  Future<void> _google() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _msg = 'Signing in...';
+    });
+    var msg = '';
+    try {
+      final t = await Account.google();
+      if (t == null) {
+        msg = 'Google sign-in was cancelled.';
+      } else {
+        final r = await Account.post('/api/auth/google', {'credential': t});
+        if (r['ok'] == true) {
+          await widget.profile.signIn('${r['email']}', '${r['token']}');
+        } else {
+          msg = '${r['err'] ?? 'Google sign-in failed.'}';
+        }
+      }
+    } catch (_) {
+      msg = 'Google sign-in did not work. Try again, or use your email.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _msg = msg;
+    });
+  }
+
   Future<void> _verify() async {
     final c = _code.text.replaceAll(RegExp(r'\D'), '');
     if (_busy) return;
@@ -188,9 +327,17 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) => TitlePage(children: [
-        _note('Sign in to play. Your Diamonds and classes are saved to your account.'),
+        Text('Sign in or create an account', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 19)),
+        const SizedBox(height: 6),
+        _note('To play with others. If you are new, this makes your account.'),
         const SizedBox(height: 14),
         if (_sent.isEmpty) ...[
+          if (defaultTargetPlatform == TargetPlatform.android) ...[
+            GoogleBtn(_busy ? null : _google), // on the iPhone, Apple asks for its own sign-in beside this one
+            const SizedBox(height: 8),
+            _note('or use your email', 12),
+            const SizedBox(height: 8),
+          ],
           Field(key: const ValueKey('email'), text: _email, hint: 'Your email address', type: TextInputType.emailAddress, autofill: const [AutofillHints.email], onDone: _send),
           _gap,
           PlayBtn('EMAIL ME A CODE', _busy ? null : _send),
@@ -210,16 +357,18 @@ class _LoginPageState extends State<LoginPage> {
         const SizedBox(height: 6),
         _note('We only use your email to sign you in and save your progress.', 11),
         const SizedBox(height: 4),
-        _link('Play without an account', widget.profile.playAsGuest),
+        _link('Switch to single player', widget.onSingle),
+        _link('‹ Back', widget.onBack),
       ]);
 }
 
 class LobbyPage extends StatefulWidget {
-  const LobbyPage({super.key, required this.profile, required this.onPlay, this.onContinue, this.lastRun = ''});
+  const LobbyPage({super.key, required this.profile, required this.onPlay, this.onContinue, this.onBack, this.onSignIn, this.onSingle, this.lastRun = '', this.multi = false});
   final Profile profile;
   final ValueChanged<ClassDef> onPlay;
-  final VoidCallback? onContinue;
+  final VoidCallback? onContinue, onBack, onSignIn, onSingle;
   final String lastRun;
+  final bool multi;
 
   @override
   State<LobbyPage> createState() => _LobbyPageState();
@@ -296,9 +445,11 @@ class _LobbyPageState extends State<LobbyPage> {
       );
 
   Widget _page() {
-    final c = _c, s = p.saved, go = widget.onContinue;
+    final c = _c, s = p.saved, go = widget.onContinue, why = _err.isEmpty && !p.signedIn ? p.message : _err; // the message: why you are signed out
     return TitlePage(children: [
-      _note('Gather wood, keep the fire alive, survive the alien nights.'),
+      Text(widget.multi ? 'Multiplayer' : 'Single player', style: bold.copyWith(fontSize: 19)),
+      const SizedBox(height: 4),
+      _note(widget.multi ? 'Playing together is coming soon. For now you play on your own.' : 'Gather wood, keep the fire alive, survive the alien nights.'),
       const SizedBox(height: 12),
       Field(text: _name, hint: 'Your name', max: 12, only: RegExp(r'[\w \-]'), autofill: const [], onDone: _keepName),
       _gap,
@@ -336,13 +487,26 @@ class _LobbyPageState extends State<LobbyPage> {
         _gap,
       ],
       PlayBtn(s == null || go == null ? 'PLAY' : 'NEW GAME', () => s == null || go == null ? _play() : setState(() => _sure = true), width: 180, size: 20),
-      if (_err.isNotEmpty) Text(_err, textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, color: const Color(0xffff8a80))),
+      if (why.isNotEmpty) Text(why, textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, color: const Color(0xffff8a80))),
       const SizedBox(height: 6),
-      if (p.signedIn) ...[
-        _note('Signed in as ${p.email}', 11),
-        Wrap(alignment: WrapAlignment.center, children: [_link('Sign out', () => p.signOut()), _link('Delete account', () => setState(() => _deleting = true))]),
-      ] else
-        Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [_note('Playing without an account ·', 11), _link('Sign in', () => p.signOut())]),
+      if (p.signedIn) _note('Signed in as ${p.email}', 11),
+      if (widget.multi && widget.onSingle != null)
+        _link('Switch to single player', () {
+          _keepName();
+          widget.onSingle!();
+        }),
+      Wrap(alignment: WrapAlignment.center, children: [
+        if (widget.onBack != null)
+          _link('‹ Back', () {
+            _keepName();
+            widget.onBack!();
+          }),
+        if (p.signedIn) ...[
+          _link('Sign out', () => p.signOut()),
+          _link('Delete account', () => setState(() => _deleting = true)),
+        ] else if (p.message.isNotEmpty && widget.onSignIn != null)
+          _link('Sign in', widget.onSignIn!),
+      ]),
     ]);
   }
 }

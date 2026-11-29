@@ -454,6 +454,9 @@ void main() {
     g.me.bag[DropKind.wood] = 9;
     await tester.tap(find.text('☰'));
     await tester.pump();
+    await tester.tap(find.text('👥 Make this game multiplayer'));
+    await tester.pump();
+    expect(find.textContaining('friends will be able to join'), findsOneWidget);
     await tester.tap(find.text('🎮 Controls'));
     await snap('menu_pause');
     expect(g.paused, isTrue);
@@ -552,8 +555,8 @@ void main() {
   });
   testWidgets('signing in by emailed code: progress goes to the account, and comes back', (tester) async {
     SharedPreferences.setMockInitialValues({'profile': '{"gems":70,"owned":["miner"],"xp":{"miner":50},"last":"miner","best":4}'});
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 3;
+    tester.view.physicalSize = const Size(1220, 2712);
+    tester.view.devicePixelRatio = 2.8125;
     addTearDown(tester.view.reset);
     final calls = <String>[], real = Account.post;
     Map<String, dynamic>? stored;
@@ -562,6 +565,7 @@ void main() {
       calls.add(path);
       if (path.endsWith('start')) return {'ok': true};
       if (path.endsWith('verify')) return b['code'] == '123456' ? {'ok': true, 'email': 'a@b.co', 'token': 'tok'} : {'ok': false, 'err': 'Wrong code.'};
+      if (path.endsWith('google')) return {'ok': false, 'err': 'Google says no.'};
       if (path.endsWith('app/profile')) {
         if (!auth) return {'ok': false, 'err': 'auth'};
         if (b['put'] != null) stored = (b['put'] as Map).cast<String, dynamic>();
@@ -591,9 +595,36 @@ void main() {
 
     await tester.pumpWidget(WidgetsApp(
       color: const Color(0xff000000),
-      builder: (_, _) => RepaintBoundary(key: key, child: ListenableBuilder(listenable: p, builder: (_, _) => p.signedIn || p.guest ? LobbyPage(profile: p, onPlay: (_) {}) : LoginPage(profile: p))),
+      builder: (_, _) => RepaintBoundary(key: key, child: TitleScreens(profile: p, onPlay: (_) {})),
     ));
+    await snap('front');
+    expect(tester.getTopLeft(find.text('SINGLE PLAYER')).dy - tester.getBottomLeft(find.bySemanticsLabel('Island Night')).dy, greaterThan(200)); // the logo stands apart, at the top
+    expect([find.byType(Field).evaluate().length, find.byType(GoogleBtn).evaluate().length], [0, 0]);
+    await tester.tap(find.text('SINGLE PLAYER')); // no account needed
+    await tester.pump();
+    expect([find.byType(LobbyPage).evaluate().length, p.signedIn, p.gems], [1, false, 70]);
+    await snap('lobby_guest');
+    await tester.tap(find.text('‹ Back'));
+    await tester.pump();
+    await tester.tap(find.text('MULTIPLAYER'));
+    await tester.pump();
     await snap('login');
+    await tester.tap(find.text('Switch to single player'));
+    await tester.pump();
+    expect([find.byType(LobbyPage).evaluate().length, find.text('Single player').evaluate().length], [1, 1]);
+    await tester.tap(find.text('‹ Back'));
+    await tester.pump();
+    await tester.tap(find.text('MULTIPLAYER'));
+    await tester.pump();
+    expect(tester.getTopLeft(find.byType(GoogleBtn)).dy - tester.getBottomLeft(find.bySemanticsLabel('Island Night')).dy, greaterThan(60));
+    var google = 0;
+    Account.google = () async => google++ == 0 ? null : 'bad';
+    for (final says in ['Google sign-in was cancelled.', 'Google says no.']) {
+      await tester.tap(find.text('Sign in with Google'));
+      await tester.pump();
+      await tester.pump();
+      expect([p.signedIn, find.text(says).evaluate().length], [false, 1]);
+    }
     await tester.tap(find.text('EMAIL ME A CODE'));
     await tester.pump();
     expect(find.text('Enter your email address.'), findsOneWidget);
@@ -613,9 +644,16 @@ void main() {
       await tester.pump();
     }
     expect([p.signedIn, p.gems, p.owns(classById('miner')), stored!['gems']], [true, 70, true, 70]); // the guest's progress came along
+    expect([find.byType(LobbyPage).evaluate().length, find.text('Multiplayer').evaluate().length], [1, 1]); // straight to your character
+    await tester.tap(find.text('‹ Back'));
+    await tester.pump();
+    await tester.tap(find.text('MULTIPLAYER')); // already signed in: not asked again
+    await tester.pump();
+    expect([find.byType(LobbyPage).evaluate().length, find.byType(LoginPage).evaluate().length], [1, 0]);
     await tester.enterText(find.byType(Field), 'Amelia');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await snap('lobby');
+    expect(find.text('Switch to single player'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 170));
     await snap('lobby2');
     expect(p.name, 'Amelia');
@@ -624,9 +662,6 @@ void main() {
     p.signOut();
     await tester.pump();
     expect([p.gems, p.signedIn, find.byType(LoginPage).evaluate().length], [0, false, 1]);
-    await tester.tap(find.text('Play without an account'));
-    await tester.pump();
-    expect(find.byType(LobbyPage), findsOneWidget);
     stored!['gems'] = 500; // played on another phone meanwhile
     stored!['at'] = DateTime.now().millisecondsSinceEpoch + 9999999;
     await p.signIn('a@b.co', 'tok');
@@ -636,5 +671,7 @@ void main() {
     auth = false;
     await p.sync();
     expect([p.signedIn, p.message], [false, 'Your session expired. Please sign in again.']);
+    await tester.pump();
+    expect(find.byType(LoginPage), findsOneWidget);
   });
 }

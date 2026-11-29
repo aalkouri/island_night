@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Island Night code</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px;box-sizing:border-box;background:#0b1a2a;color:#fff;font-family:system-ui,sans-serif;text-align:center}
+h1{margin:0;font-size:26px}
+#c{font-size:44px;font-weight:800;letter-spacing:8px;margin-right:-8px;-webkit-user-select:all;user-select:all}
+button{font:inherit;font-size:20px;font-weight:800;color:#fff;background:#2e7d32;border:0;border-radius:14px;padding:18px 40px;min-width:240px}
+#m{min-height:24px;margin:0;font-size:16px;opacity:.9}
+</style></head><body>
+<h1>🌙 Island Night</h1>
+<div id="c"></div>
+<button id="b">📋 Copy code</button>
+<p id="m" role="status"></p>
+<script>
+// opened from the sign-in email; the code is after the # and stays on this device
+const code = (location.hash.match(/^#(\d{6})$/) || [])[1], $ = i => document.getElementById(i);
+async function copy(tapped) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(code); ok = true; } catch (e) {
+    if (tapped) { const t = document.createElement('textarea'); t.value = code; t.readOnly = true; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select(); try { ok = document.execCommand('copy'); } catch (x) { } t.remove(); }
+  }
+  if (ok) { $('b').textContent = '✓ Copied'; $('m').textContent = 'Go back to the game and paste it.'; }
+  else if (tapped) $('m').textContent = 'Press and hold the code to copy it.';
+}
+if (code) { $('c').textContent = code; $('b').onclick = () => copy(true); copy(false); }   // some browsers allow copying without a tap
+else { $('b').style.display = 'none'; $('m').textContent = 'There is no code in this link. Please use the code in the email.'; }
+</script></body></html>

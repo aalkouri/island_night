@@ -35,6 +35,7 @@ class _IslandNightAppState extends State<IslandNightApp> with WidgetsBindingObse
   IslandGame? _game; // none: on the title screen
   String _lastRun = '';
   bool _intro = true;
+  TitleAt _at = TitleAt.front; // after a game: back to your character
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) => _sound.awake(s == AppLifecycleState.resumed || s == AppLifecycleState.inactive);
@@ -102,15 +103,10 @@ class _IslandNightAppState extends State<IslandNightApp> with WidgetsBindingObse
             );
           }
           if (g == null) {
-            return ListenableBuilder(
-              listenable: p,
-              builder: (_, _) => p.signedIn || p.guest
-                  ? LobbyPage(key: ValueKey(p.email), profile: p, lastRun: _lastRun, onPlay: (c) {
-                      setState(() => _game = IslandGame(art: _art, sound: _sound, cls: c, profile: p));
-                      _crackle();
-                    }, onContinue: () => _continue(p))
-                  : LoginPage(profile: p),
-            );
+            return TitleScreens(profile: p, lastRun: _lastRun, at: _at, onAt: (a) => _at = a, onPlay: (c) {
+              setState(() => _game = IslandGame(art: _art, sound: _sound, cls: c, profile: p));
+              _crackle();
+            }, onContinue: () => _continue(p));
           }
           return GameScreen(key: ObjectKey(g), game: g, onLeave: () => _leave(g));
         },
@@ -129,7 +125,7 @@ class GameScreen extends StatefulWidget {
 class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   late final IslandGame g = widget.game;
   int? _stick;
-  bool _debug = false, _map = false, _menu = false, _help = false;
+  bool _debug = false, _map = false, _menu = false, _help = false, _multi = false;
   String _saved = '';
   int? _aimer, _actor;
   Offset _aimAt = Offset.zero, _knob = Offset.zero, _actAt = Offset.zero, _actKnob = Offset.zero;
@@ -180,7 +176,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     on ? g.pauseEngine() : g.resumeEngine();
     setState(() {
       _menu = on;
-      _help = false;
+      _help = _multi = false;
       _saved = '';
     });
   }
@@ -195,6 +191,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           }, on: !g.world.over, pad: const EdgeInsets.symmetric(vertical: 12)),
           Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_saved.isEmpty ? 'The game also saves by itself. A new game replaces the saved one, and a lost run is not kept.' : _saved, textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, fontWeight: FontWeight.w500))),
         ],
+        Btn('👥 Make this game multiplayer', () => setState(() => _multi = !_multi), pad: const EdgeInsets.symmetric(vertical: 12)),
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: _multi ? 8 : 5),
+          child: _multi ? Text('Coming soon: friends will be able to join this game.', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, fontWeight: FontWeight.w500)) : null,
+        ),
         Btn('🎮 Controls', () => setState(() => _help = !_help), pad: const EdgeInsets.symmetric(vertical: 12)),
         if (_help)
           Padding(

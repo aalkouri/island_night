@@ -47,6 +47,8 @@ module.exports = function makeAuth({ dir, config }) {
   async function sendMail(to, code) {
     const key = process.env.RESEND_API_KEY;
     if (config.mailMode === 'log' || !key) { console.log('[MAIL]', to, code); return; }
+    // Mail apps run no scripts, so an email cannot reach the clipboard: the button opens a small page that copies. The part after # never reaches the server.
+    const copy = (config.siteUrl || 'https://island.alkouri.com') + '/code.html#' + code;
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -54,8 +56,10 @@ module.exports = function makeAuth({ dir, config }) {
         from: config.mailFrom || 'Island Night <no-reply@alkouri.com>',
         to: [to],
         subject: 'Your Island Night code: ' + code,
-        text: 'Your Island Night sign-in code is ' + code + '\n\nIt expires in 10 minutes. If you did not ask for this, you can ignore this email.',
-        html: '<div style="font-family:sans-serif"><h2>🌙 Island Night</h2><p>Your sign-in code is</p><p style="font-size:32px;letter-spacing:6px;font-weight:bold">' + code + '</p><p>It expires in 10 minutes. If you did not ask for this, you can ignore this email.</p></div>',
+        text: 'Your Island Night sign-in code is ' + code + '\n\nCopy it: ' + copy + '\n\nIt expires in 10 minutes. If you did not ask for this, you can ignore this email.',
+        html: '<div style="font-family:sans-serif"><h2>🌙 Island Night</h2><p>Your sign-in code is</p><p style="font-size:32px;letter-spacing:6px;font-weight:bold;-webkit-user-select:all;user-select:all">' + code + '</p>' +
+          '<p><a href="' + copy + '" style="display:inline-block;background:#2e7d32;color:#ffffff;font-size:17px;font-weight:bold;text-decoration:none;padding:14px 28px;border-radius:10px">📋 Copy code</a></p>' +
+          '<p>It expires in 10 minutes. If you did not ask for this, you can ignore this email.</p></div>',
       }),
       signal: AbortSignal.timeout(10000),
     });
