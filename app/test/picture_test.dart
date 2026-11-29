@@ -13,6 +13,7 @@ import 'package:islandnight/picker.dart';
 import 'package:islandnight/profile.dart';
 import 'package:islandnight/sim/shapes.dart';
 import 'package:islandnight/sim/world.dart';
+import 'package:islandnight/ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -97,7 +98,8 @@ void main() {
     g.me.facing = 0;
     g.pressHit(false);
     await shot('built', 170, 0, 20);
-    await tester.tap(find.text('⟳ Turn'));
+    expect(tester.getSize(find.widgetWithText(Btn, 'Rotate')), tester.getSize(find.widgetWithText(Btn, 'Done')));
+    await tester.tap(find.text('Rotate'));
     expect(g.rot, 1);
     final before = g.world.structs.length;
     g.me.facing = 0;
@@ -120,6 +122,9 @@ void main() {
     g.me.gear.add('axe');
     await menu('menu_craft', put[0]);
     expect(find.text('Stone Axe'), findsNothing);
+    await tester.dragUntilVisible(find.text('Defensive Structures'), find.byType(Scrollable).last, const Offset(0, -150));
+    await shot('menu_craft2', put[0].x + 70, put[0].y, 20);
+    expect(find.text('Defensive Structures'), findsOneWidget);
     await menu('menu_chest', put[1]);
     await tester.tap(find.text('All').first);
     expect(put[1].items[DropKind.wood], bagMax - 6); // one wall was paid for

@@ -410,13 +410,13 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Widget _placing(Hud h, EdgeInsets pad) => Positioned(
         left: pad.left + 12,
         right: pad.right + 12,
-        bottom: pad.bottom + 226,
+        bottom: pad.bottom + 292,
         child: Column(children: [
-          Text(h.problem ?? '${h.placing!.emoji} ${h.placing!.name}: press PLACE', textAlign: TextAlign.center, style: bold.copyWith(color: h.problem == null ? const Color(0xffb9f6ca) : const Color(0xffff8a80))),
+          Text(h.problem ?? '${h.placing!.name}: press PLACE', textAlign: TextAlign.center, style: bold.copyWith(color: h.problem == null ? const Color(0xffb9f6ca) : const Color(0xffff8a80))),
           const SizedBox(height: 6),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (h.placing!.turns) ...[Btn('⟳ Turn', () => g.rot = (g.rot + 1) % 8), const SizedBox(width: 10)],
-            Btn('Done', () => g.placing = null, red: true),
+            if (h.placing!.turns) ...[SizedBox(width: 120, child: Btn('Rotate', () => g.rot = (g.rot + 1) % 8)), const SizedBox(width: 10)],
+            SizedBox(width: 120, child: Btn('Done', () => g.placing = null, red: true)),
           ]),
         ]),
       );

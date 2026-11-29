@@ -12,9 +12,9 @@ class _Look {
 }
 
 const _looks = {
-  MobKind.alien: _Look('alien', 32, 6, _Gait.float, bar: 26, front: [(.11, .54)], side: [(-.24, .54)], glow: .22),
-  MobKind.spitter: _Look('spitter', 42, 7, _Gait.squish, front: [(-.12, .38), (.13, .38)], side: [(-.33, .56)], glow: .2),
-  MobKind.brute: _Look('brute', 72, 12, _Gait.stomp, normal: 70, shadow: 1.8, bar: 50, front: [(.07, .8), (.17, .8)], side: [(-.17, .82)], glow: .2),
+  MobKind.alien: _Look('alien', 32, 6, _Gait.float, bar: 26, front: [(.11, .54)], side: [(-.24, .54)], glow: .07),
+  MobKind.spitter: _Look('spitter', 42, 7, _Gait.squish, front: [(-.12, .38), (.13, .38)], side: [(-.33, .56)], glow: .05),
+  MobKind.brute: _Look('brute', 72, 12, _Gait.stomp, normal: 70, shadow: 1.8, bar: 50, front: [(.07, .8), (.17, .8)], side: [(-.17, .82)], glow: .05),
   MobKind.charger: _Look('charger', 92, 18, _Gait.trot, normal: 160, shadow: 2.6),
   MobKind.villager: _Look('villager', 44, 10, _Gait.walk, shadow: .8, bar: 34),
   MobKind.archer: _Look('villager', 44, 10, _Gait.walk, shadow: .8, bar: 34),
@@ -23,11 +23,11 @@ const _looks = {
   MobKind.wolf: _Look('wolf', 50, 8, _Gait.trot, normal: 150, shadow: 1.2, bar: 34),
   MobKind.boar: _Look('boar', 48, 9, _Gait.trot, normal: 130, shadow: 1.2, bar: 34),
   MobKind.rabbit: _Look('rabbit', 30, 5, _Gait.hop, shadow: .5),
-  MobKind.alpha: _Look('alpha_wolf', 70, 11, _Gait.trot, normal: 150, shadow: 1.6, bar: 46, front: [(-.08, .35), (.07, .35)], side: [(-.28, .61)], glow: .16),
+  MobKind.alpha: _Look('alpha_wolf', 70, 11, _Gait.trot, normal: 150, shadow: 1.6, bar: 46, front: [(-.08, .35), (.07, .35)], side: [(-.28, .61)], glow: .06),
   MobKind.bear: _Look('bear', 68, 14, _Gait.stomp, normal: 90, shadow: 2, bar: 46),
   MobKind.mammoth: _Look('mammoth', 136, 26, _Gait.stomp, normal: 70, shadow: 3.4, bar: 70),
   MobKind.golem: _Look('golem', 124, 18, _Gait.stomp, normal: 60, shadow: 2.6, bar: 60),
-  MobKind.imp: _Look('imp', 42, 7, _Gait.walk, shadow: .7, front: [(-.05, .52), (.13, .52)], glow: .11),
+  MobKind.imp: _Look('imp', 42, 7, _Gait.walk, shadow: .7, front: [(-.05, .52), (.13, .52)], glow: .05),
   MobKind.scorpion: _Look('scorpion', 30, 6, _Gait.walk, shadow: .7, len: 50),
   MobKind.salamander: _Look('salamander', 26, 6, _Gait.walk, shadow: .7, len: 52),
   MobKind.vulture: _Look('vulture', 60, 6, _Gait.float, shadow: 1, bar: 34, len: 52),
@@ -182,7 +182,7 @@ extension _MobPictures on IslandGame {
     c.drawRRect(RRect.fromLTRBR(v.x - w / 2, y, v.x - w / 2 + math.max(0, w * m.hp / m.maxHp), y + 5, const Radius.circular(2)), Paint()..color = const Color(0xffef5350));
   }
 
-  /// Eyes shine through the dark.
+  /// Eyes shine through the dark: small points, so that the creature itself stays visible.
   void _eyes(Canvas c, double hw, double hh) {
     if (IslandGame.darkness(world.clock) < .1) return;
     final tr = <RSTransform>[], cl = <Color>[];

@@ -155,7 +155,7 @@ class IslandGame extends Game {
     }
     panel.value = null;
     placing = r;
-    _say(r.turns ? 'Face a free spot, turn it if you like, then press PLACE' : 'Face a free spot, then press PLACE', 4);
+    _say(r.turns ? 'Face a free spot, rotate it if you like, then press PLACE' : 'Face a free spot, then press PLACE', 4);
   }
 
   void place() {

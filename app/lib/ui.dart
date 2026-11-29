@@ -72,9 +72,9 @@ class Sheet extends StatelessWidget {
 
 /// One line in a menu: an emoji, a name with some text under it, and a button.
 class MenuRow extends StatelessWidget {
-  const MenuRow({super.key, required this.emoji, required this.name, this.about = '', this.extra, required this.button});
+  const MenuRow({super.key, this.emoji = '', this.icon, required this.name, this.about = '', this.extra, required this.button});
   final String emoji, name, about;
-  final Widget? extra, button;
+  final Widget? extra, button, icon; // icon: a picture in place of the emoji
 
   @override
   Widget build(BuildContext context) => Container(
@@ -82,7 +82,8 @@ class MenuRow extends StatelessWidget {
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
-          SizedBox(width: 40, child: Text(emoji, style: bold.copyWith(fontSize: 26))),
+          SizedBox(width: 40, child: icon ?? Text(emoji, style: bold.copyWith(fontSize: 26))),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(name, style: bold.copyWith(fontSize: 15)),

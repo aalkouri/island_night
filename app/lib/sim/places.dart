@@ -180,7 +180,7 @@ extension Places on World {
         got.add('+1 💎');
       }
       if (_rnd.nextDouble() < .35) _rnd.nextDouble() < .6 ? give(DropKind.ammoP, r2(6, 12)) : give(DropKind.ammoR, r2(3, 5));
-      return _opened(p, l, '${l.kind[0].toUpperCase()}${l.kind.substring(1)}', got);
+      return _opened(p, l, '', got);
     }
     give(DropKind.scrap, t == 1 ? r2(2, 4) : t == 2 ? r2(5, 8) : r2(9, 14));
     if (t >= 2) give(DropKind.gold, t == 2 ? r2(1, 2) : r2(3, 5));
@@ -200,7 +200,8 @@ extension Places on World {
     l.open = true;
     scrapFound = true;
     events.add(LootEv(l));
-    events.add(ToastEv('$name: ${got.isEmpty ? 'your bag is full' : got.join('  ')}', p.id));
+    final what = got.isEmpty ? 'Your bag is full' : got.join('  ');
+    events.add(ToastEv(l.cab > 0 ? what : '$name: $what', p.id)); // in a cabin: only what you got
   }
 
   /// What this trader offers this player. The Ability Unlocker only has the ability of the class being played.

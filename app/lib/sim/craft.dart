@@ -60,7 +60,12 @@ class Recipe {
   final int max, wood, stone, scrap;
   Map<DropKind, int> get cost => {if (wood > 0) DropKind.wood: wood, if (stone > 0) DropKind.stone: stone, if (scrap > 0) DropKind.scrap: scrap};
   bool get turns => build?.turns ?? false;
+
+  /// Which part of the crafting menu it is in.
+  String get section => gear != null ? 'Tools' : build == StructKind.wall || build == StructKind.gate ? 'Defensive Structures' : 'Crafts';
 }
+
+const recipeSections = ['Tools', 'Crafts', 'Defensive Structures'];
 
 const List<Recipe> recipes = [
   Recipe('bench', 'Crafting Bench', '🛠️', 'Place it in your camp (inside the fire ring) to unlock more recipes.', build: StructKind.bench, wood: 10, stone: 5),

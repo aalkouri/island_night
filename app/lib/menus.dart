@@ -40,26 +40,39 @@ class StationMenu extends StatelessWidget {
     ]);
   }
 
+  Widget _divider(String s) => Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 10),
+        child: Row(children: [
+          Text(s, style: bold.copyWith(fontSize: 16, color: gold)),
+          const SizedBox(width: 10),
+          Expanded(child: Container(height: 2, color: const Color(0x66ffd000))),
+        ]),
+      );
+
   List<Widget> _craft() {
     final fire = w.campAt(me.x, me.y), camp = fire != null, bench = fire != null && w.benchIn(fire);
+    bool shown(Recipe r) => !me.gear.contains(r.gear) && (r.id == 'bench' ? !bench : (r.scrap == 0 || w.scrapFound)); // a tool you have made leaves the list
+    Widget row(Recipe r) => MenuRow(
+          icon: CustomPaint(size: const Size(40, 40), painter: _Picture(g, r)),
+          name: r.name,
+          about: r.about,
+          extra: _cost(r.cost),
+          button: Btn(r.build != null ? 'Place' : 'Craft', () {
+            // for something you place, where it can go is checked when you put it down
+            final why = !camp ? 'Stand inside the camp to craft.' : !bench && r.id != 'bench' ? 'Build a crafting bench in this camp first.' : !w.canPay(me, r.cost) ? 'Not enough materials (your bag plus the chests).' : null;
+            why == null ? g.craft(r) : g.say((ok: false, msg: why));
+          }, on: camp && (bench || r.id == 'bench') && w.canPay(me, r.cost)),
+        );
     return [
       if (!camp)
         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Stand inside the camp to craft.', style: bold.copyWith(color: const Color(0xffff8a80))))
       else if (!bench)
         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Place a Crafting Bench first: it unlocks everything else.', style: bold.copyWith(color: gold))),
-      for (final r in recipes)
-        if (!me.gear.contains(r.gear) && (r.id == 'bench' ? !bench : (r.scrap == 0 || w.scrapFound))) // a tool you have made leaves the list
-          MenuRow(
-            emoji: r.emoji,
-            name: r.name,
-            about: r.about,
-            extra: _cost(r.cost),
-            button: Btn(r.build != null ? 'Place' : 'Craft', () {
-                    // for something you place, where it can go is checked when you put it down
-                    final why = !camp ? 'Stand inside the camp to craft.' : !bench && r.id != 'bench' ? 'Build a crafting bench in this camp first.' : !w.canPay(me, r.cost) ? 'Not enough materials (your bag plus the chests).' : null;
-                    why == null ? g.craft(r) : g.say((ok: false, msg: why));
-                  }, on: camp && (bench || r.id == 'bench') && w.canPay(me, r.cost)),
-          ),
+      for (final section in recipeSections) ...[
+        if (recipes.any((r) => r.section == section && shown(r))) _divider(section),
+        for (final r in recipes)
+          if (r.section == section && shown(r)) row(r),
+      ],
     ];
   }
 
@@ -110,6 +123,18 @@ class StationMenu extends StatelessWidget {
           ]),
         ),
       ];
+}
+
+class _Picture extends CustomPainter {
+  _Picture(this.g, this.r);
+  final IslandGame g;
+  final Recipe r;
+
+  @override
+  void paint(Canvas canvas, Size size) => g.recipePicture(canvas, r, size.width);
+
+  @override
+  bool shouldRepaint(_Picture old) => old.r != r;
 }
 
 /// Asks once more before it takes the station apart.

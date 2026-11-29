@@ -7,7 +7,7 @@ const _structArt = {
 };
 const _tints = {'r': Color(0xffa3a9b3), 'm': Color(0xff86aacb), 'c': Color(0xffb08a62)};
 
-extension _StructPictures on IslandGame {
+extension StructPictures on IslandGame {
   void _structPic(Canvas c, StructKind k, String mat, int rot, bool open, [Color? tint]) {
     final p = Paint()..filterQuality = FilterQuality.medium;
     if (tint != null) {
@@ -40,6 +40,29 @@ extension _StructPictures on IslandGame {
         c.translate(0, foot);
         _pic(c, im, w, w * im.height / im.width, .5, 1, p);
     }
+  }
+
+  /// What a recipe makes, as it looks in the game, fitted into a square.
+  void recipePicture(Canvas c, Recipe r, double size) {
+    if (!ready) return;
+    c.save();
+    c.translate(size / 2, size / 2);
+    void fit(ui.Image im) {
+      final k = size / math.max(im.width, im.height);
+      _pic(c, im, im.width * k, im.height * k, .5, .5);
+    }
+
+    if (r.gear != null) {
+      fit(art.spr[r.gear]!);
+    } else if (r.item != null) {
+      fit(art.drops[r.item]!);
+    } else if (r.build == StructKind.wall || r.build == StructKind.gate) {
+      c.scale(size / (r.build == StructKind.gate ? 108 : 64));
+      _structPic(c, r.build!, r.mat, 0, false);
+    } else {
+      fit(art.spr[_structArt[r.build]!.$1]!);
+    }
+    c.restore();
   }
 
   void _drawStruct(Canvas c, Struct s) {
