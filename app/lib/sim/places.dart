@@ -127,8 +127,8 @@ const Map<int, TraderDef> traders = {
   ]),
   3: TraderDef('Blacksmith', '⚒️', 'Trades scrap for weapons, guns included.', [
     Offer('sword', 'Iron Sword', '🗡️', '+8 melee damage.', {DropKind.scrap: 6}, gear: 'sword'),
-    Offer('pistol', 'Makeshift Pistol', '🔫', 'ATTACK fires bullets: 18 damage, fast, long range. Holds 6 rounds, then reloads. Comes with 24 rounds.', {DropKind.scrap: 10}, gear: 'pistol'),
-    Offer('rifle', 'Makeshift Rifle', '🎯', 'ATTACK fires one slow, heavy shot: 40 damage, very long range. One round, then a long reload. Comes with 10 rounds.', {DropKind.scrap: 18}, gear: 'rifle'),
+    Offer('pistol', 'Makeshift Pistol', '🔫', 'AIM, and it fires after 2 seconds; hold AIM to keep firing. 18 damage, long range. Holds 6 rounds, then reloads. Comes with 24 rounds.', {DropKind.scrap: 10}, gear: 'pistol'),
+    Offer('rifle', 'Makeshift Rifle', '🎯', 'AIM, and it fires one heavy shot after 2 seconds: 50 damage, very long range. One round, then a long reload. Comes with 10 rounds.', {DropKind.scrap: 18}, gear: 'rifle'),
     Offer('ammoP', 'Pistol rounds', '🔸', '20 rounds for the makeshift pistol.', {DropKind.scrap: 2}, ammo: DropKind.ammoP, amount: 20),
     Offer('ammoR', 'Rifle rounds', '🔹', '8 heavy rounds for the makeshift rifle.', {DropKind.scrap: 3}, ammo: DropKind.ammoR, amount: 8),
   ]),
@@ -234,7 +234,7 @@ extension Places on World {
       if (g != null) {
         p.gun = g; // a gun you just bought is in your hands, and comes with some rounds
         p.mag[g] = g.size;
-        p.reload = 0;
+        p.reload = p.raised = 0;
         rounds(g.ammo, g == Gun.pistol ? 18 : 9);
       }
     }

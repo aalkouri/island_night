@@ -213,6 +213,14 @@ extension _MobPictures on IslandGame {
         ..color = Color.fromRGBO(255, 60, 60, .25 + .5 * _clamp(m.aim / (m.kind == MobKind.mage ? 1 : 1.5), 0, 1))
         ..strokeWidth = 2); // it is about to shoot along this line
     }
+    for (final p in world.players) {
+      final v = _who[p.id], k = _clamp(p.raised / aimSec, 0, 1);
+      if (v == null || p.gun == null || p.raised <= 0 || p.down) continue;
+      final cs = math.cos(p.gunDir), sn = math.sin(p.gunDir), o = Offset(v.x, v.y);
+      c.drawLine(o + Offset(cs, sn) * 50, o + Offset(cs, sn) * (50 + 270 * k), Paint()
+        ..color = Color.fromRGBO(255, 213, 79, .25 + .5 * k)
+        ..strokeWidth = 2); // a gun being aimed: the line grows until it fires
+    }
     for (final s in world.shots) {
       final x = s.x + s.vx * _acc, y = s.y + s.vy * _acc;
       if (s.fire) {

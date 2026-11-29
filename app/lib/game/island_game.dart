@@ -39,7 +39,7 @@ class Hud {
   String? problem; // why it cannot go here
   Map<String, int> gems = const {};
   String cls = '', xp = '', buffs = '', banner = '';
-  bool noAmmo = false;
+  bool noAmmo = false, armed = false; // armed: a gun in hand
   double loaded = 0; // how far the gun is reloaded
   int boatSlot = -1; // the boat about to be put in the water
 }
@@ -756,6 +756,7 @@ class IslandGame extends Game {
             if (s > 0) '$e${s.ceil()}s'
         ].join('  ')
         ..banner = _notice.isNotEmpty ? _notice : world.phase == 2 && fire.fuel <= 0 ? '⚠ The fire is out!' : ''
+        ..armed = gun != null
         ..noAmmo = gun != null && me.mag[gun]! + me.bag[gun.ammo]! <= 0
         ..loaded = gun != null && me.reload > 0 ? _clamp(1 - me.reload / gun.reloadSec, 0, 1) : 0
         ..boatSlot = _placingBoat ? boatSlot : -1
@@ -1136,7 +1137,7 @@ class IslandGame extends Game {
     void tool() {
       final gun = p.gun;
       if (gun != null && w.work <= 0) {
-        final gi = art.spr[gun.name]!, kick = w.swingT >= 0 && w.swingT < .12 ? 6 * (1 - w.swingT / .12) : 0.0, a = w.swingT >= 0 ? w.swingA : p.facing, len = gun == Gun.rifle ? 58.0 : 30.0;
+        final gi = art.spr[gun.name]!, kick = w.swingT >= 0 && w.swingT < .12 ? 6 * (1 - w.swingT / .12) : 0.0, a = w.swingT >= 0 ? w.swingA : p.raised > 0 ? p.gunDir : p.facing, len = gun == Gun.rifle ? 58.0 : 30.0;
         c.save();
         c.translate(w.x, w.y + 10 - h * .42);
         c.rotate(a);

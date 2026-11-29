@@ -121,6 +121,9 @@ class Player {
   Gun? gun; // in the hand instead of a melee weapon
   final Map<Gun, int> mag = {for (final g in Gun.values) g: 0};
   double reload = 0, abilityCd = 0;
+  double raised = 0, gunDir = 0; // how long the gun has been aimed, and where to
+  double? _dragDir; // the direction chosen by dragging AIM
+  bool _toFire = false; // the shot of this press is still to come, even once AIM is let go
   bool ability = false; // unlocked, for this game
   final Buffs buffs = Buffs();
   double get armor => (gear.contains('ah') ? .10 : 0) + (gear.contains('al') ? .12 : 0) + (gear.contains('ab') ? .23 : 0);
@@ -446,7 +449,11 @@ class World {
       p.y += dy * spd * dt;
     }
     if (m > 0.1) p.facing = math.atan2(dy, dx);
-    if (inp.aiming) p.facing = inp.aim;
+    if (inp.aiming) {
+      p.facing = inp.aim;
+    } else if (p._toFire && p._dragDir != null) {
+      p.facing = p._dragDir!;
+    }
     final (outX, outY) = _outOfStructs(p.x, p.y, 14);
     p.x = outX;
     p.y = outY;
@@ -482,7 +489,11 @@ class World {
     final edge = inp.act && !p._actBefore;
     p._actBefore = inp.act;
     if (inp.act) _act(p, edge);
-    if (inp.hit && p.hitWait <= 0 && p.fishing == null) _attack(p);
+    if (p.gun != null) {
+      _stepAim(p, dt);
+    } else if (inp.hit && p.hitWait <= 0 && p.fishing == null) {
+      _attack(p);
+    }
     if (p.cls.heal > 0) {
       for (final q in players) {
         if (!q.down && hypot(q.x - p.x, q.y - p.y) < 90) q.hp = math.min(q.maxHp, q.hp + p.cls.heal * dt);

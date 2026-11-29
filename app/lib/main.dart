@@ -204,6 +204,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                 'Left side of the screen: drag to walk, push past the ring to run.\n'
                 'ACT: chop, mine, pick, open, refuel, board a boat. Drag it to choose which way.\n'
                 'ATTACK: hold to keep attacking, drag it to aim.\n'
+                'With a gun it says AIM: it fires after 2 seconds, and keeps firing while you hold it.\n'
                 '🛠️: craft and build.\n'
                 'Weapon button: tap to change weapon, hold to reload.\n'
                 'Ability button: unlock it first, at the Ability Unlocker trader.\n'
@@ -287,7 +288,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             height: 108,
             alignment: Alignment.center,
             decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xb3b71c1c), border: Border.fromBorderSide(BorderSide(color: Color(0x99ffffff), width: 3))),
-            child: Text('ATTACK', style: bold.copyWith(fontSize: 18)),
+            child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => Text(h.armed ? 'AIM' : 'ATTACK', style: bold.copyWith(fontSize: h.armed ? 22 : 18))),
           ),
         ),
       );

@@ -43,8 +43,10 @@ Map<DropKind, int> abilityCost(ClassDef c) => switch (c.price) {
       _ => const {DropKind.scrap: 32, DropKind.gold: 8, DropKind.pelt: 6, DropKind.apelt: 1},
     };
 
+const double aimSec = 2; // how long a gun is aimed before it fires
+
 enum Gun {
-  pistol('🔫', DropKind.ammoP, 18, .6, 900, .55, 6, 1.5), rifle('🎯', DropKind.ammoR, 40, 1.1, 1200, .9, 1, 3.2);
+  pistol('🔫', DropKind.ammoP, 18, .6, 900, .55, 6, 1.5), rifle('🎯', DropKind.ammoR, 50, 1.1, 1200, .9, 1, 3.2);
 
   const Gun(this.emoji, this.ammo, this.dmg, this.cd, this.speed, this.ttl, this.size, this.reloadSec);
   final String emoji;
@@ -98,7 +100,8 @@ extension Battle on World {
   void nextWeapon(Player p) {
     final have = <Gun?>[null, for (final g in Gun.values) if (p.gear.contains(g.name)) g];
     p.gun = have[(have.indexOf(p.gun) + 1) % have.length];
-    p.reload = 0;
+    p.reload = p.raised = 0;
+    p._toFire = false;
   }
 
   void reload(Player p) => _startReload(p);
@@ -120,6 +123,46 @@ extension Battle on World {
     p.hitWait = math.max(p.hitWait, .15);
   }
 
+  /// AIM raises the gun, and it fires after [aimSec]. A tap is enough; held, it keeps firing until it has to reload.
+  void _stepAim(Player p, double dt) {
+    final inp = p.input;
+    if (p.reload > 0 || p.fishing != null) {
+      p.raised = 0; // lowered: aiming starts again
+      p._toFire = false;
+      return;
+    }
+    if (inp.hit) {
+      if (p.mag[p.gun!]! <= 0) {
+        if (p.hitWait <= 0) _gunReady(p);
+        return;
+      }
+      if (p.raised <= 0) p._toFire = true;
+      p._dragDir = inp.aiming ? inp.aim : null;
+    } else if (!p._toFire) {
+      p.raised = 0;
+      return;
+    }
+    p.raised += dt;
+    p.gunDir = _gunAim(p);
+    if (p.raised < aimSec || p.hitWait > 0) return;
+    p._toFire = false;
+    if (_gunReady(p)) _fireGun(p);
+  }
+
+  /// Where the gun points: where AIM was dragged, else at the nearest enemy ahead.
+  double _gunAim(Player p) {
+    if (p._dragDir != null) return p._dragDir!;
+    var a = p.facing, bd = 700.0;
+    for (final m in mobs) {
+      if (m.hp <= 0 || m.kind == MobKind.charger || m.air) continue;
+      final d = hypot(m.x - p.x, m.y - p.y), to = math.atan2(m.y - p.y, m.x - p.x);
+      if (d >= bd || angDiff(to, p.facing).abs() >= 1) continue;
+      bd = d;
+      a = to;
+    }
+    return a;
+  }
+
   bool _gunReady(Player p) {
     final g = p.gun!;
     if (p.reload > 0) return false;
@@ -135,16 +178,7 @@ extension Battle on World {
   void _fireGun(Player p) {
     final g = p.gun!;
     p.hitWait = g.cd;
-    var a = p.facing, bd = 700.0;
-    if (!p.input.aiming) {
-      for (final m in mobs) {
-        if (m.hp <= 0 || m.kind == MobKind.charger || m.air) continue;
-        final d = hypot(m.x - p.x, m.y - p.y), to = math.atan2(m.y - p.y, m.x - p.x);
-        if (d >= bd || angDiff(to, p.facing).abs() >= 1) continue;
-        bd = d;
-        a = to;
-      }
-    }
+    final a = p.gunDir;
     events.add(SwingEv(p.id, a, g.name));
     _shoot(p, a, g.dmg * (p.buffs.strong ? 2 : 1), g.speed, g.ttl, 3);
     p.mag[g] = p.mag[g]! - 1;

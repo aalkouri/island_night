@@ -91,7 +91,9 @@ class StationMenu extends StatelessWidget {
 
   List<Widget> _trader(Loot l) => [
         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('${traders[l.trader]?.about ?? ''} You pay with what is in your bag.', style: bold.copyWith(fontWeight: FontWeight.w500))),
-        for (final o in w.offers(me, l))
+        if (w.offers(me, l).every((o) => w.hasOffer(me, o)))
+          Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(l.trader == 5 ? 'Your ability is already unlocked for this game.' : 'You have bought everything here.', style: bold.copyWith(fontWeight: FontWeight.w500))),
+        for (final o in w.offers(me, l).where((o) => !w.hasOffer(me, o))) // what you can only have once leaves the list
           MenuRow(
             emoji: o.emoji,
             name: o.name,
@@ -99,13 +101,12 @@ class StationMenu extends StatelessWidget {
             extra: Wrap(spacing: 10, children: [
               for (final e in o.cost.entries) IconText('${e.key.emoji} ${me.bag[e.key]}/${e.value}', style: bold.copyWith(fontSize: 13, color: me.bag[e.key]! < e.value ? const Color(0xffff8a80) : const Color(0xffb9f6ca))),
             ]),
-            button: w.hasOffer(me, o) ? Text(o.id == 'ability' ? '✔ Unlocked\nthis game' : '✔ Owned', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, color: const Color(0xffb9f6ca)))
-                : Btn('Trade', () {
-                    if (!w.canAfford(me, o)) return g.say((ok: false, msg: "You can't afford that yet."));
-                    final r = w.trade(me, l, o);
-                    g.done(r, 'cook');
-                    if (r.ok && o.id == 'ability') _close();
-                  }, on: w.canAfford(me, o)),
+            button: Btn('Trade', () {
+              if (!w.canAfford(me, o)) return g.say((ok: false, msg: "You can't afford that yet."));
+              final r = w.trade(me, l, o);
+              g.done(r, 'cook');
+              if (r.ok && o.id == 'ability') _close();
+            }, on: w.canAfford(me, o)),
           ),
       ];
 

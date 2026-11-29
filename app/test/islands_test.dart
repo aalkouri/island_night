@@ -220,6 +220,36 @@ void main() {
     p.x += 500;
     expect(w.trade(p, l, o('ammoP')).ok, isFalse);
   });
+  test('a tap on AIM fires the rifle after two seconds; changing weapon calls it off', () {
+    final (w, p) = start();
+    clear(w);
+    put(p, 1500, 0);
+    run(w, .1);
+    w.mobs.clear();
+    p.gear.add('rifle');
+    w.nextWeapon(p);
+    p.mag[Gun.rifle] = 1;
+    p.facing = 0;
+    void tap() {
+      p.input.hit = true;
+      run(w, .08);
+      p.input.hit = false;
+    }
+
+    tap();
+    run(w, 1.8);
+    expect(p.mag[Gun.rifle], 1);
+    run(w, .3);
+    expect(p.mag[Gun.rifle], 0);
+    expect(w.bullets.single.dmg, 50);
+    p.mag[Gun.rifle] = 1;
+    run(w, 2);
+    tap();
+    w.nextWeapon(p);
+    w.nextWeapon(p);
+    run(w, 3);
+    expect([p.gun, p.mag[Gun.rifle]], [Gun.rifle, 1]);
+  });
   test('a pistol: six rounds, then it reloads', () {
     final (w, p) = start();
     clear(w);
@@ -237,6 +267,8 @@ void main() {
     w.clock = 125;
     p.hp = 1e9;
     p.input.hit = true;
+    run(w, 1.9);
+    expect([m.hp, p.mag[Gun.pistol]], [100, 6]); // it is aimed for two seconds first
     run(w, .55);
     expect(m.hp, 82);
     run(w, 3);

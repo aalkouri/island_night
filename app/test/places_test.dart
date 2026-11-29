@@ -193,7 +193,7 @@ void main() {
       ..input.aiming = true
       ..input.aim = 0;
     var blocked = 0;
-    for (var i = 0; i < 60; i++) {
+    for (var i = 0; i < 120; i++) {
       z.facing = math.pi;
       run(w, 1 / 30);
       blocked += w.events.whereType<BlockEv>().length;

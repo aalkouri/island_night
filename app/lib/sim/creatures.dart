@@ -747,14 +747,11 @@ extension Creatures on World {
     if (p.hp > 0) return;
     p.hp = 0;
     p.down = true;
+    p.raised = 0;
     events.add(DownEv(p.id));
   }
 
   void _attack(Player p) {
-    if (p.gun != null) {
-      if (_gunReady(p)) _fireGun(p);
-      return;
-    }
     final c = p.cls, b = p.buffs;
     p.hitWait = c.cd * (b.flurry > 0 ? .5 : 1);
     final spear = p.gear.contains('spear');
