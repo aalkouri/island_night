@@ -79,12 +79,31 @@ void main() {
   });
   test('cabin furniture can be opened', () {
     final (w, p) = start();
-    final l = w.loot.firstWhere((l) => l.cab > 0 && l.kind != 'chest');
-    put(p, l.cx + 20, l.cy);
-    p.input.act = true;
-    run(w, .1);
-    expect(l.open, isTrue);
-    expect(p.bag[DropKind.scrap], greaterThan(1));
+    var n = 0, empty = 0;
+    for (var round = 0; round < 12; round++) {
+      for (final l in w.loot.where((l) => l.cab > 0)) {
+        l.open = false;
+        p.bag.updateAll((k, _) => 0);
+        w
+          ..mobs.clear()
+          ..clock = 20;
+        p
+          ..hp = p.maxHp
+          ..input.act = false;
+        put(p, l.cx + 20, l.cy, l.isl);
+        for (final o in w.loot) {
+          o.open = o != l; // only this one
+        }
+        w.tick(1 / 30);
+        p.input.act = true;
+        w.tick(1 / 30);
+        if (!l.open) continue; // a wall is in the way of that spot
+        n++;
+        if (p.bag[DropKind.scrap] == 0) empty++;
+      }
+    }
+    expect(n, greaterThan(400));
+    expect(empty / n, closeTo(.35, .08));
   });
   test('shut in a cabin: they come round to the door, smash it, and it is mended by morning', () {
     final (w, p) = start();

@@ -545,11 +545,12 @@ class IslandGame extends Game {
             _shake = math.max(_shake, .5);
             _say('🦈 The shark bit the boat!', 2.5);
           }
-        case LootEv(:final loot):
+        case LootEv(:final loot, :final empty):
           sound?.play('chest', loot.cx - me.x, loot.cy - me.y);
+          _openedAt[loot] = t;
+          if (empty) break;
           sound?.play('coin', loot.cx - me.x, loot.cy - me.y);
           sound?.play('levelup', loot.cx - me.x, loot.cy - me.y);
-          _openedAt[loot] = t;
           _burst(_over, loot.cx, loot.cy - 16, 18, 0xffd54f, 150, .14);
         case FishEv(:final player, :final pool):
           if (player == me.id) {

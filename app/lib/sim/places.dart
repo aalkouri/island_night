@@ -139,6 +139,8 @@ const Map<int, TraderDef> traders = {
   5: TraderDef('Ability Unlocker', '🔮', 'Unlocks the hidden ability of the character you are playing, for this game.', []),
 };
 
+const double cabinEmpty = .35; // how many of the things to open in a cabin hold nothing
+
 extension Places on World {
   Loot? _chestNear(Player p) {
     for (final l in loot) {
@@ -158,6 +160,12 @@ extension Places on World {
   bool nearTrader(Player p, Loot l) => l.trader > 0 && hypot(p.x - l.tx, p.y - l.ty) < 150;
 
   void _openChest(Player p, Loot l) {
+    if (l.cab > 0 && _rnd.nextDouble() < cabinEmpty) {
+      l.open = true;
+      events.add(LootEv(l, empty: true));
+      events.add(ToastEv("It's empty.", p.id));
+      return;
+    }
     int r2(int a, int b) => a + _rnd.nextInt(b - a + 1);
     final got = <String>[], t = l.tier;
     void give(DropKind k, int n) {

@@ -158,7 +158,7 @@ class FeedEv extends Ev { FeedEv(this.fire, this.leveled); final Fire fire; fina
 class ToastEv extends Ev { ToastEv(this.text, [this.player = 0]); final String text; final int player; } // player 0: everyone
 class SplashEv extends Ev { SplashEv(this.x, this.y, [this.big = false]); final double x, y; final bool big; }
 class BiteEv extends Ev { BiteEv(this.boat); final Boat boat; }
-class LootEv extends Ev { LootEv(this.loot); final Loot loot; }
+class LootEv extends Ev { LootEv(this.loot, {this.empty = false}); final Loot loot; final bool empty; }
 class FishEv extends Ev { FishEv(this.player, this.pool); final int player; final Pool pool; }
 class TradeEv extends Ev { TradeEv(this.player, this.loot); final int player; final Loot loot; }
 class BoomEv extends Ev { BoomEv(this.x, this.y, this.r); final double x, y, r; }

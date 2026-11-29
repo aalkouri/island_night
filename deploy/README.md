@@ -21,7 +21,9 @@ Note: a restart ends games in progress (game state lives in memory; saved games 
 
 ## Login-code email (Resend)
 `auth.js` sends the sign-in code through Resend's HTTPS API when the environment variable `RESEND_API_KEY` is set. With no key (or `MAIL_MODE=log`) the code is written to the server log (`journalctl -u game`).
-Put the key in a root-only file, never in git or chat. Type it yourself in the droplet console so it isn't kept in shell history:
+The easy way, as root on the server: `curl -fsSL https://raw.githubusercontent.com/aalkouri/island_night/main/deploy/setup-mail.sh -o /root/setup-mail.sh && bash /root/setup-mail.sh` (it asks for the key and does the rest).
+
+By hand: put the key in a root-only file, never in git or chat. Type it yourself in the droplet console so it isn't kept in shell history:
 
     read -rs K && printf 'RESEND_API_KEY=%s\n' "$K" > /etc/island-night.env && unset K && chmod 600 /etc/island-night.env
 
