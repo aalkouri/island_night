@@ -138,6 +138,11 @@ void main() {
     await tester.tap(find.text('✕'));
     expect(g.panel.value, isNull);
     await tester.pump();
+    final pull = await tester.startGesture(tester.getCenter(find.text('🛠️').evaluate().isEmpty ? find.text('ATTACK') : find.textContaining(RegExp('^(ACT|OPEN|FEED|CRAFT|CHOP|MINE|PICK|COOK|CAST|SMELT|CHEST|UPGRADE)')).first));
+    await pull.moveBy(const Offset(50, 0));
+    expect(g.actAim, closeTo(0, .05)); // ACT is aimed the same way
+    await pull.up();
+    expect((g.act, g.actAim), (false, null));
     final press = await tester.startGesture(tester.getCenter(find.text('ATTACK')));
     await tester.pump();
     expect(g.hit, isTrue);

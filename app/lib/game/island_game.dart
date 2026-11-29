@@ -270,6 +270,7 @@ class IslandGame extends Game {
     }
     act = on;
     if (on) _actT = t + .08;
+    if (!on) actAim = null;
   }
 
   void pressHit(bool on) {
@@ -282,7 +283,7 @@ class IslandGame extends Game {
     if (!on) aim = null;
   }
 
-  double? aim; // where ATTACK is being dragged
+  double? aim, actAim; // where ATTACK and ACT are being dragged
   double userZoom = .85;
   void setZoom(double v) {
     userZoom = _clamp(v, .53, 1.8);
@@ -294,8 +295,10 @@ class IslandGame extends Game {
     i.dx = i.dy = i.run = 0;
     i.act = act || t < _actT;
     i.hit = hit || t < _hitT;
-    i.aiming = hit && aim != null;
-    i.aim = aim ?? 0;
+    i.aiming = hit && aim != null || act && actAim != null;
+    i.aim = (hit ? aim : null) ?? actAim ?? 0;
+    i.actAiming = act && actAim != null;
+    i.actAim = actAim ?? 0;
     final a = stickAt, b = stickTo;
     if (a == null || b == null) return;
     final d = (b - a).distance;
@@ -309,7 +312,7 @@ class IslandGame extends Game {
   void releaseAll() {
     stickAt = stickTo = null;
     act = hit = false;
-    aim = null;
+    aim = actAim = null;
   }
 
   // ---- state of the picture ----
@@ -1306,10 +1309,10 @@ class IslandGame extends Game {
     c.restore();
   }
 
-  /// Where the dragged ATTACK button is pointing.
+  /// Where the dragged ATTACK or ACT button is pointing.
   void _aimArrow(Canvas c) {
-    final a = aim, w = _who[me.id];
-    if (!hit || a == null || w == null) return;
+    final a = hit && aim != null ? aim : act ? actAim : null, w = _who[me.id];
+    if (a == null || w == null) return;
     c.save();
     c.translate(w.x, w.y);
     c.rotate(a);

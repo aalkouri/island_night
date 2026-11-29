@@ -131,8 +131,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   int? _stick;
   bool _debug = false, _map = false, _menu = false, _help = false;
   String _saved = '';
-  int? _aimer;
-  Offset _aimAt = Offset.zero, _knob = Offset.zero;
+  int? _aimer, _actor;
+  Offset _aimAt = Offset.zero, _knob = Offset.zero, _actAt = Offset.zero, _actKnob = Offset.zero;
 
   @override
   void initState() {
@@ -151,7 +151,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     g.sound?.awake(s == AppLifecycleState.resumed || s == AppLifecycleState.inactive);
     if (s == AppLifecycleState.resumed) return;
     g.save();
-    _stick = _aimer = null; // a call or a swipe home must not leave you walking
+    _stick = _aimer = _actor = null; // a call or a swipe home must not leave you walking
     g.releaseAll();
   }
 
@@ -162,7 +162,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   }
 
   void _letGo() {
-    _stick = _aimer = null;
+    _stick = _aimer = _actor = null;
     g.releaseAll();
   }
 
@@ -170,7 +170,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _letGo();
     setState(() {
       _map = on;
-      _knob = Offset.zero;
+      _knob = _actKnob = Offset.zero;
     });
   }
 
@@ -201,7 +201,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             padding: const EdgeInsets.only(top: 8),
             child: Text(
                 'Left side of the screen: drag to walk, push past the ring to run.\n'
-                'ACT: chop, mine, pick, open, refuel, board a boat.\n'
+                'ACT: chop, mine, pick, open, refuel, board a boat. Drag it to choose which way.\n'
                 'ATTACK: hold to keep attacking, drag it to aim.\n'
                 '🛠️: craft and build.\n'
                 'Weapon button: tap to change weapon, hold to reload.\n'
@@ -224,6 +224,43 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     g.pressHit(false);
     setState(() => _knob = Offset.zero);
   }
+
+  void _endAct(PointerEvent e) {
+    if (e.pointer != _actor) return;
+    _actor = null;
+    g.pressAct(false);
+    setState(() => _actKnob = Offset.zero);
+  }
+
+  /// ACT: the same. Dragged, it works on what is that way.
+  Widget _act() => Listener(
+        key: const ValueKey('act'),
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (e) {
+          if (_actor != null) return;
+          _actor = e.pointer;
+          _actAt = e.position;
+          g.pressAct(true);
+        },
+        onPointerMove: (e) {
+          if (e.pointer != _actor) return;
+          final d = e.position - _actAt, m = d.distance;
+          g.actAim = m > 16 ? d.direction : null;
+          setState(() => _actKnob = m > 40 ? d * (40 / m) : d);
+        },
+        onPointerUp: _endAct,
+        onPointerCancel: _endAct,
+        child: Transform.translate(
+          offset: _actKnob,
+          child: Container(
+            width: 88,
+            height: 88,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xb32e7d32), border: Border.fromBorderSide(BorderSide(color: Color(0x99ffffff), width: 3))),
+            child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => Text(h.act, style: bold.copyWith(fontSize: h.act.length > 5 ? 14 : 18))),
+          ),
+        ),
+      );
 
   /// ATTACK: hold to keep attacking, drag to choose the direction (the button follows the finger).
   Widget _attack() => Listener(
@@ -337,16 +374,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       Positioned(
         right: pad.right + 116,
         bottom: pad.bottom + 118,
-        child: _Hold(
-          onChange: g.pressAct,
-          child: Container(
-            width: 88,
-            height: 88,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xb32e7d32), border: Border.fromBorderSide(BorderSide(color: Color(0x99ffffff), width: 3))),
-            child: ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => Text(h.act, style: bold.copyWith(fontSize: h.act.length > 5 ? 14 : 18))),
-          ),
-        ),
+        child: _act(),
       ),
       Positioned(
         right: pad.right + 12,
@@ -474,32 +502,5 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
               child: FractionallySizedBox(widthFactor: bar.clamp(0, 1), child: Container(color: bar < .25 ? const Color(0xffff5252) : col)),
             ),
         ]),
-      );
-}
-
-/// A button that stays on while a finger is on it.
-class _Hold extends StatefulWidget {
-  const _Hold({required this.onChange, required this.child});
-  final ValueChanged<bool> onChange;
-  final Widget child;
-
-  @override
-  State<_Hold> createState() => _HoldState();
-}
-
-class _HoldState extends State<_Hold> {
-  bool _on = false;
-  void _set(bool v) {
-    setState(() => _on = v);
-    widget.onChange(v);
-  }
-
-  @override
-  Widget build(BuildContext context) => Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (_) => _set(true),
-        onPointerUp: (_) => _set(false),
-        onPointerCancel: (_) => _set(false),
-        child: Transform.scale(scale: _on ? .92 : 1, child: widget.child),
       );
 }

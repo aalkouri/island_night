@@ -87,8 +87,8 @@ class _Pending {
 
 class Input {
   double dx = 0, dy = 0, run = 0; // stick direction (length up to 1) and how hard it is pushed into a run
-  bool act = false, hit = false, aiming = false; // aiming: ATTACK is being dragged, aim is where to
-  double aim = 0;
+  bool act = false, hit = false, aiming = false, actAiming = false; // aiming: ATTACK or ACT is being dragged, aim is where to
+  double aim = 0, actAim = 0;
 }
 
 class Player {
@@ -504,12 +504,18 @@ class World {
 
   bool _canCast(Player p) => p.gear.contains('rod') && isWater(p.x + math.cos(p.facing) * 80, p.y + math.sin(p.facing) * 80);
 
-  Res? _nearest(Player p) {
+  /// What ACT works on; with [aim], only what is that way (within 60 degrees), the straightest first.
+  Res? _nearest(Player p, [double? aim]) {
     Res? best;
     var bd = 55.0;
     for (final r in resNear(p.x, p.y)) {
       if (r.hp <= 0) continue;
-      final d = hypot(p.x - r.x, p.y - r.y);
+      var d = hypot(p.x - r.x, p.y - r.y);
+      if (aim != null) {
+        final off = angDiff(math.atan2(r.y - p.y, r.x - p.x), aim).abs();
+        if (d >= 55 || off > math.pi / 3) continue;
+        d *= .4 + off;
+      }
       if (d < bd) {
         bd = d;
         best = r;
@@ -552,14 +558,15 @@ class World {
       }
     }
     if (p.actWait > 0) return;
-    final st = _stationNear(p);
+    final aimed = p.input.actAiming ? _nearest(p, p.input.actAim) : null; // dragged towards something: work on that
+    final st = aimed != null ? null : _stationNear(p);
     if (st != null) {
       if (!edge) return;
       p.actWait = .4;
       events.add(OpenEv(p.id, st));
       return;
     }
-    final f = fireNear(p.x, p.y);
+    final f = aimed != null ? null : fireNear(p.x, p.y);
     if (f != null) {
       final per = 15 * p.cls.feed, max = fuelMax(f.lvl), need = max - f.fuel, wood = p.bag[DropKind.wood]!, stone = p.bag[DropKind.stone]!;
       if (wood > 0 && need > per * 0.5) {
@@ -576,7 +583,7 @@ class World {
       }
       return;
     }
-    final best = _nearest(p), camp = campAt(p.x, p.y);
+    final best = p.input.actAiming ? aimed : _nearest(p), camp = campAt(p.x, p.y);
     if (best == null && camp != null && !benchIn(camp)) {
       if (!edge) return;
       p.actWait = .4; // no bench yet: ACT in camp opens the menu to place the first one

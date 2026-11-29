@@ -29,7 +29,7 @@ class TitlePage extends StatelessWidget {
                   child: Column(children: [
                     Expanded(
                       child: Align(
-                        alignment: const Alignment(0, -.6), // the fire shows below it
+                        alignment: Alignment.bottomCenter, // right above the fire
                         child: SingleChildScrollView(
                           padding: const EdgeInsets.all(12),
                           child: Column(children: [
@@ -44,6 +44,7 @@ class TitlePage extends StatelessWidget {
                         ),
                       ),
                     ),
+                    SizedBox(height: CampfireBackground.room(MediaQuery.sizeOf(context), MediaQuery.viewInsetsOf(context).bottom)),
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [

@@ -15,6 +15,9 @@ class CampfireBackground extends StatefulWidget {
   const CampfireBackground({super.key, required this.child});
   final Widget child;
 
+  /// How much to leave free above the credit, so that the fire can be seen (nothing while typing, or on a small screen).
+  static double room(Size s, double keyboard) => keyboard > 0 || s.height < 620 ? 0 : s.height * .205;
+
   @override
   State<CampfireBackground> createState() => _CampfireBackgroundState();
 }

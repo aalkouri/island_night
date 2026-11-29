@@ -5,7 +5,7 @@ const _structArt = {
   // picture, width on screen, how far below its middle it ends
   StructKind.bench: ('bench', 72.0, 10.0), StructKind.chest: ('chest', 58.0, 8.0), StructKind.pot: ('pot', 56.0, 8.0), StructKind.smelter: ('smelter', 62.0, 10.0), StructKind.spike: ('spike_trap', 56.0, 14.0),
 };
-const _tints = {'r': Color(0xffa3a9b3), 'm': Color(0xff86aacb), 'c': Color(0xffb08a62)};
+const _tints = {'c': Color(0xffb08a62)}; // a cabin's
 
 extension StructPictures on IslandGame {
   void _structPic(Canvas c, StructKind k, String mat, int rot, bool open, [Color? tint, Color? shade, double alpha = 1]) {
@@ -24,8 +24,8 @@ extension StructPictures on IslandGame {
         c.translate(0, 5);
         _pic(c, im, 54, 54.0 * im.height / im.width, .5, .5, p);
       case StructKind.gate:
-        final im = art.spr['gate']!;
-        if (tint == null && shade == null && mat.isNotEmpty) p.colorFilter = ColorFilter.mode(_tints[mat]!, BlendMode.modulate);
+        final im = art.spr[mat == 'r' ? 'rock_gate' : mat == 'm' ? 'metal_gate' : 'gate']!;
+        if (tint == null && shade == null && mat == 'c') p.colorFilter = ColorFilter.mode(_tints[mat]!, BlendMode.modulate);
         c.rotate(rot * math.pi / 4);
         for (final s in const [-1.0, 1.0]) {
           c.save();
