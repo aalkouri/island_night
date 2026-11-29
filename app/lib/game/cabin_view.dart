@@ -382,35 +382,49 @@ extension _CabinPictures on IslandGame {
     if (v != null) _vendorItems(c, items, v, hw, hh);
   }
 
+  /// Where the vendor is drawn: aboard, exactly where his boat is.
+  Offset _vendorAt(Vendor v) {
+    final f = _floats[v];
+    return v.sailing && f != null ? Offset(f.x, f.y) : Offset(v.x, v.y);
+  }
+
   void _vendorItems(Canvas c, List<_Item> items, Vendor v, double hw, double hh) {
-    if (_onScreen(v.bx, v.by, hw + 60, hh + 60)) {
-      items.add(_Item(v.by - (v.sailing ? 4 : 0), (c) {
+    final f = _floats[v], bx = f?.x ?? v.bx, by = f?.y ?? v.by, ba = f?.a ?? v.ba, at = _vendorAt(v), x = at.dx, y = at.dy;
+    if (_onScreen(bx, by, hw + 60, hh + 60)) {
+      items.add(_Item(by - (v.sailing ? 4 : 0), (c) {
         final len = _boatLen[DropKind.boat]!;
-        c.drawOval(Rect.fromCenter(center: Offset(v.bx, v.by + 8), width: len * .95, height: len * .42), Paint()..color = const Color(0x40041a2b));
+        c.drawOval(Rect.fromCenter(center: Offset(bx, by + 8), width: len * .95, height: len * .42), Paint()..color = const Color(0x40041a2b));
         c.save();
-        c.translate(v.bx, v.by + math.sin(t * 1.6 + v.id) * 1.5);
-        c.rotate(v.ba);
-        c.scale(1, math.cos(v.ba) < 0 ? -1 : 1);
+        c.translate(bx, by + math.sin(t * 1.6 + v.id) * 1.5);
+        c.rotate(ba);
+        c.scale(1, f?.flip ?? (math.cos(ba) < 0 ? -1 : 1));
         _rowBoat(c, _floats[v], false);
         c.restore();
       }));
     }
-    if (!_onScreen(v.x, v.y, hw, hh)) return;
-    if (!v.sailing) _shadowAt(c, v.x, v.y + 8, .9, .5);
-    items.add(_Item(v.y, (c) {
+    if (!_onScreen(x, y, hw, hh)) return;
+    if (!v.sailing) _shadowAt(c, x, y + 8, .9, .5);
+    items.add(_Item(y, (c) {
       final cx = math.cos(v.facing), side = cx.abs() > math.sin(v.facing).abs(), im = art.spr['survivor_${side ? 'side' : math.sin(v.facing) > 0 ? 'front' : 'back'}']!;
       final b = math.sin(t * (v.walking ? 9 : 2.4)), lift = v.walking ? b.abs() * 3 : 0.0;
       c.save();
-      c.translate(v.x, v.y + 10 - lift);
+      c.translate(x, y + 10 - lift);
       if (v.walking) c.rotate(b * .05);
       c.scale(side && cx > 0 ? -1 : 1, v.walking ? 1 : 1 + .025 * b);
       _pic(c, im, 46.0 * im.width / im.height, 46, .5, .98);
       c.restore();
+      final dark = IslandGame.darkness(world.clock) / .74;
+      if (dark > .05) {
+        final lx = x + (cx < 0 ? -15 : 15), ly = y - 8;
+        c.drawCircle(Offset(lx, ly), 26, Paint()..shader = ui.Gradient.radial(Offset(lx, ly), 26, [Color.fromRGBO(255, 190, 90, .6 * dark), const Color(0x00ffbe5a)]));
+        c.drawRRect(RRect.fromLTRBR(lx - 4, ly - 6, lx + 4, ly + 6, const Radius.circular(2)), Paint()..color = const Color(0xff2a1d14));
+        c.drawRRect(RRect.fromLTRBR(lx - 2.5, ly - 4, lx + 2.5, ly + 4, const Radius.circular(1.5)), Paint()..color = const Color(0xffffd98a));
+      }
       final p = _label('${traders[v.type]!.emoji} ${v.name}', 14);
-      p.paint(c, Offset(v.x - p.width / 2, v.y - 62));
+      p.paint(c, Offset(x - p.width / 2, y - 62));
       if (v.st == VendorState.trade || v.st == VendorState.home) {
         final e = _label('❗', 20);
-        e.paint(c, Offset(v.x - e.width / 2, v.y - 88 + math.sin(t * 5) * 3));
+        e.paint(c, Offset(x - e.width / 2, y - 88 + math.sin(t * 5) * 3));
       }
     }));
   }

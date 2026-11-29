@@ -695,7 +695,7 @@ class IslandGame extends Game {
     if ((_noticeT -= dt) < 0) _notice = '';
     if (_got.isNotEmpty && (_gotT -= dt) <= 0) {
       for (final (i, e) in _got.entries.indexed) {
-        final (n, c) = switch (e.key) { DropKind.wood => ('wood', 0xffffcc80), DropKind.stone => ('stone', 0xffcfd8dc), DropKind.food => ('food', 0xffff8a80), _ => (e.key.emoji, 0xffffffff) };
+        final (n, c) = switch (e.key) { DropKind.wood => ('wood', 0xffffcc80), DropKind.stone => ('stone', 0xffcfd8dc), DropKind.food => ('food', 0xffff8a80), DropKind.gold => ('gold', 0xffffd54f), _ => (e.key.emoji, 0xffffffff) };
         _float(me.x, me.y - 40 - i * 16, '+${e.value} $n', Color(c));
       }
       _got.clear();
@@ -1244,6 +1244,7 @@ class IslandGame extends Game {
     for (final p in world.players) {
       lamp(_who[p.id]!.x, _who[p.id]!.y, p.cls.light, 1);
     }
+    if (world.vendor case final v?) lamp(_vendorAt(v).dx, _vendorAt(v).dy, 210, 1); // his lantern
     for (final z in world.zones) {
       if (!z.totem) lamp(z.x, z.y, z.r * 1.3, 1);
     }

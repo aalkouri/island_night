@@ -16,7 +16,7 @@ class StationMenu extends StatelessWidget {
 
   /// What something costs and how much of it you have, red where it is not enough.
   Widget _cost(Map<DropKind, int> cost) => Wrap(spacing: 10, children: [
-        for (final e in cost.entries) Text('${e.key.emoji} ${w.pool(me, e.key)}/${e.value}', style: bold.copyWith(fontSize: 13, color: w.pool(me, e.key) < e.value ? const Color(0xffff8a80) : const Color(0xffb9f6ca))),
+        for (final e in cost.entries) IconText('${e.key.emoji} ${w.pool(me, e.key)}/${e.value}', style: bold.copyWith(fontSize: 13, color: w.pool(me, e.key) < e.value ? const Color(0xffff8a80) : const Color(0xffb9f6ca))),
       ]);
 
   @override
@@ -44,7 +44,7 @@ class StationMenu extends StatelessWidget {
           };
     return Sheet(title: title, onClose: _close, children: [
       ValueListenableBuilder(valueListenable: g.hud, builder: (_, h, _) => h.toast.isEmpty ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(h.toast, style: bold.copyWith(color: gold)))),
-      if (have.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(have, style: bold.copyWith(fontSize: 14))),
+      if (have.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: IconText(have, style: bold.copyWith(fontSize: 14))),
       ...rows,
       if (apart != null) _Dismantle(() {
         g.done(w.dismantle(me, apart), 'levelup');
@@ -97,7 +97,7 @@ class StationMenu extends StatelessWidget {
             name: o.name,
             about: o.about,
             extra: Wrap(spacing: 10, children: [
-              for (final e in o.cost.entries) Text('${e.key.emoji} ${me.bag[e.key]}/${e.value}', style: bold.copyWith(fontSize: 13, color: me.bag[e.key]! < e.value ? const Color(0xffff8a80) : const Color(0xffb9f6ca))),
+              for (final e in o.cost.entries) IconText('${e.key.emoji} ${me.bag[e.key]}/${e.value}', style: bold.copyWith(fontSize: 13, color: me.bag[e.key]! < e.value ? const Color(0xffff8a80) : const Color(0xffb9f6ca))),
             ]),
             button: w.hasOffer(me, o) ? Text(o.id == 'ability' ? '✔ Unlocked\nthis game' : '✔ Owned', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 13, color: const Color(0xffb9f6ca)))
                 : Btn('Trade', () {

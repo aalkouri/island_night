@@ -66,6 +66,10 @@ enum DropKind {
   boat('⛵', 'Boat'), sloop('🚤', 'Sloop'), galleon('🛳️', 'Galleon'), campfire('🔥', 'Campfire');
 
   const DropKind(this.emoji, this.title, [this.about = '']);
+
+  /// What it is called inside a message.
+  String get said => this == gold ? 'gold ore' : emoji;
+
   final String emoji, title, about;
   bool get item => index >= foot.index;
 }
@@ -215,7 +219,7 @@ class World {
   late math.Random _rnd;
   late Map<int, List<Res>> _grid;
   double clock = 0;
-  int night = 1, _nextId = 1, _resAt = 0, _vendNight = 0;
+  int night = 1, _nextId = 1, _resAt = 0, _vendNight = 0, _lastVendor = 0;
   double _windedAt = -9, _preyT = 0, _beastT = 0, _twinT = 0, _poolT = 2, _activeT = 0;
   final Map<int, int> _chargerNight = {}, _raidNight = {}; // by island
   Set<int> _active = {}; // islands with a player close enough to need their animals
@@ -381,6 +385,14 @@ class World {
     events.add(LevelEv(p.id, lv));
   }
 
+  /// Gets stamina back, faster by a fire.
+  void _rest(Player p, double dt) {
+    p.staWait -= dt;
+    final lit = litAt(p.x, p.y);
+    if (p.staWait <= 0) p.sta = math.min(p.staMost, p.sta + Sta.regen * (lit != null ? 10 * (1 + 0.05 * (lit.lvl - 1)) : 1) * dt);
+    if (p.tired && p.sta >= Sta.resume * p.staMost) p.tired = false;
+  }
+
   void _stepPlayer(Player p, double dt) {
     if (p.down) return;
     final inp = p.input;
@@ -392,6 +404,7 @@ class World {
     if (p.boat != null) {
       // the boat carries you; ACT next to a fish pool fishes, otherwise it gets you out near land
       p.isl = -1;
+      _rest(p, dt);
       final edge = inp.act && !p._actBefore;
       p._actBefore = inp.act;
       if (!edge) return;
@@ -420,10 +433,7 @@ class World {
         p.staWait = Sta.tiredDelay;
       }
     } else {
-      p.staWait -= dt;
-      final lit = litAt(p.x, p.y);
-      if (p.staWait <= 0) p.sta = math.min(p.staMost, p.sta + Sta.regen * (lit != null ? 10 * (1 + 0.05 * (lit.lvl - 1)) : 1) * dt);
-      if (p.tired && p.sta >= Sta.resume * p.staMost) p.tired = false;
+      _rest(p, dt);
     }
     if (p.kt < _stun) {
       p.kt += dt;

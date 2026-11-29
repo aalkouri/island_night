@@ -178,13 +178,14 @@ extension Villages on World {
       if (f != null) at.add(f);
     }
     if (at.isEmpty) return false;
-    final f = at[_rnd.nextInt(at.length)], s = islands[f.isl], types = [for (var t = 1; t <= 5; t++) if (loot.any((l) => l.trader == t)) t];
+    final f = at[_rnd.nextInt(at.length)], s = islands[f.isl], types = [for (var t = 1; t <= 5; t++) if (t != _lastVendor && loot.any((l) => l.trader == t)) t]; // never the same one twice in a row
     if (types.isEmpty) return false;
     final type = types[_rnd.nextInt(types.length)], home = loot.firstWhere((l) => l.trader == type), his = islands[home.isl];
     final (x, y, a) = _shoreNear(s, f.x, f.y, math.atan2(his.y - s.y, his.x - s.x));
     for (final d in const [1500.0, 1300.0, 1700.0, 1900.0, 1100.0, 2100.0]) {
       final bx = x + math.cos(a) * d, by = y + math.sin(a) * d;
       if (!isWater(bx, by) || !isWater(x + math.cos(a) * d * .5, y + math.sin(a) * d * .5)) continue;
+      _lastVendor = type;
       vendor = Vendor(_nextId++, type, f.isl, f, home, x, y, a, bx, by);
       _tellIsland(f.isl, '⛵ A travelling merchant (${vendor!.name}) is sailing in...');
       return true;

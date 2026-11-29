@@ -27,6 +27,9 @@ const _boatLen = {DropKind.boat: 106.0, DropKind.sloop: 132.0, DropKind.galleon:
 const _oars = [(102.0, 79.0, 115.0, 100.0), (195.0, 89.0, 209.0, 111.0)];
 const _oarK = 106 / 288;
 
+/// The same two on the far side: the point each turns around, and how much shorter it looks from here.
+const _farOars = [(112.0, 12.0), (194.0, 30.0)], _farK = .8;
+
 extension _SeaPictures on IslandGame {
   void _beforeTick() {
     for (final f in _floats.values) {
@@ -130,6 +133,8 @@ extension _SeaPictures on IslandGame {
     for (final o in both ? _oars : _oars.skip(1)) {
       final dx = (o.$3 - 144) * _oarK + 14, dy = (o.$4 + 66 - 96) * _oarK * f.flip, c = math.cos(f.a), s = math.sin(f.a);
       _burst(_under, f.x + dx * c - dy * s, f.y + dx * s + dy * c, 4, 0xdff4ff, 46, .1);
+      final far = _farOars[_oars.indexOf(o)], fx = (far.$1 - 144) * _oarK + 14, fy = (far.$2 - 66 * _farK - 96) * _oarK * f.flip;
+      _burst(_under, f.x + fx * c - fy * s, f.y + fx * s + fy * c, 4, 0xdff4ff, 46, .1);
     }
   }
 
@@ -139,13 +144,16 @@ extension _SeaPictures on IslandGame {
     _pic(c, im, im.width * _oarK, im.height * _oarK, .5, .5, p);
     for (final (i, (x, y, px, py)) in _oars.indexed) {
       final on = f == null || i == 0 && !both ? 0.0 : f.rowing, oar = art.spr['oar$i']!, ph = f?.row ?? 0;
-      c.save();
-      c.translate((px - 144) * _oarK, (py - 96.5) * _oarK);
-      c.rotate(math.sin(ph) * .5 * on); // forward, then back through the water
-      c.scale(1, 1 - math.max(0, -math.cos(ph)) * .26 * on); // out of the water on the way forward
-      c.translate((x - px) * _oarK, (y - py) * _oarK);
-      _pic(c, oar, oar.width * _oarK, oar.height * _oarK, 0, 0, p);
-      c.restore();
+      for (final (ax, ay, k) in [(_farOars[i].$1, _farOars[i].$2, -_farK), (px, py, 1.0)]) {
+        c.save();
+        c.translate((ax - 144) * _oarK, (ay - 96.5) * _oarK);
+        c.scale(1, k);
+        c.rotate(math.sin(ph) * .5 * on); // forward, then back through the water
+        c.scale(1, 1 - math.max(0, -math.cos(ph)) * .26 * on); // out of the water on the way forward
+        c.translate((x - px) * _oarK, (y - py) * _oarK);
+        _pic(c, oar, oar.width * _oarK, oar.height * _oarK, 0, 0, p);
+        c.restore();
+      }
     }
   }
 

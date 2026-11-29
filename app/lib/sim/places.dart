@@ -164,7 +164,7 @@ extension Places on World {
       n = math.min(n, bagMax - p.bag[k]!);
       if (n <= 0) return;
       p.bag[k] = p.bag[k]! + n;
-      got.add('+$n ${k.emoji}');
+      got.add('+$n ${k.said}');
     }
 
     if (l.kind != 'chest') {
@@ -218,7 +218,7 @@ extension Places on World {
   Result trade(Player p, Loot l, Offer o) {
     if (p.down || !nearTrader(p, l)) return _no('Stand next to the trader.');
     if (hasOffer(p, o)) return _no('You already have that.');
-    if (!canAfford(p, o)) return _no('You need ${o.cost.entries.map((e) => '${e.value} ${e.key.emoji}').join(', ')} in your bag.');
+    if (!canAfford(p, o)) return _no('You need ${o.cost.entries.map((e) => '${e.value} ${e.key.said}').join(', ')} in your bag.');
     for (final e in o.cost.entries) {
       p.bag[e.key] = p.bag[e.key]! - e.value;
     }

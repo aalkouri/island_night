@@ -28,6 +28,7 @@ extension Saving on World {
         'charger': {for (final e in _chargerNight.entries) '${e.key}': e.value},
         'raid': {for (final e in _raidNight.entries) '${e.key}': e.value},
         'vend': _vendNight,
+        'vendType': _lastVendor,
         'players': [
           for (final p in players)
             {
@@ -116,6 +117,7 @@ extension Saving on World {
     (m['charger'] as Map).forEach((k, v) => _chargerNight[int.parse(k as String)] = v as int);
     (m['raid'] as Map).forEach((k, v) => _raidNight[int.parse(k as String)] = v as int);
     _vendNight = m['vend'] as int;
+    _lastVendor = m['vendType'] as int? ?? 0;
     final ids = <int, int>{};
     for (final q in (m['players'] as List).cast<Map<String, dynamic>>()) {
       final p = Player(_nextId++, classById(q['cls'] as String), q['xp'] as int);

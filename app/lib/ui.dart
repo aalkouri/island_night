@@ -1,8 +1,38 @@
 // Shared looks: text, buttons and the window that menus open in.
 import 'package:flutter/widgets.dart';
+import 'sim/world.dart' show DropKind;
 
 const bold = TextStyle(color: Color(0xffffffff), fontSize: 14, fontWeight: FontWeight.w800, decoration: TextDecoration.none, shadows: [Shadow(blurRadius: 3), Shadow(blurRadius: 3)]);
 const gold = Color(0xffffd000);
+
+/// A text in which gold ore is the rock icon, coloured gold (there is no such emoji).
+class IconText extends StatelessWidget {
+  const IconText(this.text, {super.key, required this.style});
+  final String text;
+  final TextStyle style;
+
+  static const _gold = ColorFilter.matrix([.45, .95, .15, 0, 25, .33, .72, .11, 0, 8, .06, .13, .02, 0, 0, 0, 0, 0, 1, 0]);
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = text.split(DropKind.gold.emoji);
+    if (parts.length == 1) return Text(text, style: style);
+    return Text.rich(
+      TextSpan(children: [
+        for (final (i, s) in parts.indexed) ...[
+          if (i > 0)
+            WidgetSpan(
+              alignment: PlaceholderAlignment.baseline,
+              baseline: TextBaseline.alphabetic,
+              child: ColorFiltered(colorFilter: _gold, child: Text(DropKind.stone.emoji, style: style.copyWith(shadows: const []))),
+            ),
+          TextSpan(text: s),
+        ],
+      ]),
+      style: style,
+    );
+  }
+}
 
 class Btn extends StatelessWidget {
   const Btn(this.text, this.onTap, {super.key, this.on = true, this.red = false, this.size = 15, this.pad = const EdgeInsets.symmetric(horizontal: 14, vertical: 10)});
@@ -82,7 +112,7 @@ class MenuRow extends StatelessWidget {
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
-          SizedBox(width: 40, child: icon ?? Text(emoji, style: bold.copyWith(fontSize: 26))),
+          SizedBox(width: 40, child: icon ?? IconText(emoji, style: bold.copyWith(fontSize: 26))),
           const SizedBox(width: 8),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

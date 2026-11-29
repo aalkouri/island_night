@@ -255,6 +255,37 @@ void main() {
     }
     expect(home, isTrue);
   });
+  test('the same vendor never comes twice in a row', () {
+    final (w, p) = start();
+    var last = 0;
+    for (var n = 1; n <= 15; n++) {
+      w
+        ..vendor = null
+        ..night = n * 3
+        ..clock = 11;
+      for (var i = 0; i < 20 && w.vendor == null; i++) {
+        p.hp = p.maxHp;
+        w.mobs.clear();
+        put(p, 0, 120);
+        run(w, .1);
+      }
+      expect(w.vendor, isNotNull);
+      expect(w.vendor!.type, isNot(last));
+      last = w.vendor!.type;
+    }
+  });
+  test('stamina comes back in a boat', () {
+    final (w, p) = start();
+    final b = Boat(901, DropKind.boat, homeR + 600, 0, 0)..riders.add(p.id);
+    w.boats.add(b);
+    put(p, b.x, b.y, -1);
+    p
+      ..boat = b
+      ..sta = 0
+      ..tired = true;
+    run(w, 3);
+    expect(p.sta, greaterThan(0));
+  });
   test('a saved game comes back as it was', () {
     final (w, p) = start('WXYZ');
     final c = w.cabins.first, b = Boat(700, DropKind.sloop, homeR + 300, 0, 1);
