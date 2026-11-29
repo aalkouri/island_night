@@ -4,6 +4,7 @@ import 'package:flutter/material.dart' show DefaultMaterialLocalizations, InputB
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'account.dart';
+import 'campfire.dart';
 import 'picker.dart';
 import 'profile.dart';
 import 'sim/world.dart';
@@ -21,34 +22,33 @@ class TitlePage extends StatelessWidget {
         child: Overlay.wrap(
           child: Material(
             type: MaterialType.transparency,
-            child: Container(
-              decoration: const BoxDecoration(color: Color(0xff0b1a2a), image: DecorationImage(image: AssetImage('assets/ui/bg.webp'), fit: BoxFit.cover, alignment: Alignment.bottomCenter)),
-              padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-              child: SafeArea(
-                child: Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(children: [
-                      Container(
-                        width: 350,
-                        padding: const EdgeInsets.fromLTRB(28, 30, 28, 34),
-                        decoration: const BoxDecoration(image: DecorationImage(image: ExactAssetImage('assets/ui/panel.webp', scale: 2), centerSlice: Rect.fromLTRB(22, 15, 302, 377), fit: BoxFit.fill)),
-                        child: Column(children: [
-                          FittedBox(
-                            child: Row(children: [
-                              Image.asset('assets/ui/moon.webp', height: 30),
-                              const SizedBox(width: 8),
-                              Text('Island Night', style: bold.copyWith(fontSize: 27)),
-                            ]),
-                          ),
-                          const SizedBox(height: 6),
-                          ...children,
-                        ]),
+            child: CampfireBackground(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+                child: SafeArea(
+                  child: Column(children: [
+                    Expanded(
+                      child: Align(
+                        alignment: const Alignment(0, -.6), // the fire shows below it
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(children: [
+                            SizedBox(height: 116, child: OverflowBox(maxWidth: 372, maxHeight: 140, child: Image.asset('assets/ui/logo.webp', width: 372, semanticLabel: 'Island Night'))), // its glow reaches further
+                            Container(
+                              width: 350,
+                              padding: const EdgeInsets.fromLTRB(28, 30, 28, 34),
+                              decoration: const BoxDecoration(image: DecorationImage(image: ExactAssetImage('assets/ui/panel.webp', scale: 2), centerSlice: Rect.fromLTRB(22, 15, 302, 377), fit: BoxFit.fill)),
+                              child: Column(children: children),
+                            ),
+                          ]),
+                        ),
                       ),
-                      const SizedBox(height: 16),
-                      Text('Game by Amelia Alkouri', style: bold.copyWith(fontSize: 13, fontWeight: FontWeight.w500, color: const Color(0xb3ffffff))),
-                    ]),
-                  ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text('Game by Amelia Alkouri', style: bold.copyWith(fontSize: 13, fontWeight: FontWeight.w500, color: const Color(0xb3ffffff))),
+                    ),
+                  ]),
                 ),
               ),
             ),

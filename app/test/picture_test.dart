@@ -572,7 +572,7 @@ void main() {
       final dir = Platform.environment['SHOTS'];
       if (dir == null) return;
       await tester.runAsync(() async {
-        for (final a in ['bg', 'panel', 'field', 'play', 'classbtn', 'moon', 'diamond']) {
+        for (final a in ['bg_tall', 'panel', 'field', 'play', 'classbtn', 'logo', 'diamond']) {
           await precacheImage(a == 'panel' ? const ExactAssetImage('assets/ui/panel.webp', scale: 2) : a == 'field' ? const ExactAssetImage('assets/ui/field.webp', scale: 3.5) : a == 'classbtn' ? const ExactAssetImage('assets/ui/classbtn.webp', scale: 3) : AssetImage('assets/ui/$a.webp') as ImageProvider, key.currentContext!);
         }
       });
@@ -611,6 +611,8 @@ void main() {
     await tester.enterText(find.byType(Field), 'Amelia');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await snap('lobby');
+    await tester.pump(const Duration(milliseconds: 170));
+    await snap('lobby2');
     expect(p.name, 'Amelia');
     await tester.pump(const Duration(seconds: 4)); // sent a moment later
     expect(stored!['name'], 'Amelia');
