@@ -128,6 +128,7 @@ extension _Feel on IslandGame {
       ..color = Color(col);
     c.drawCircle(o, 24, pen(0x73000000));
     c.drawArc(Rect.fromCircle(center: o, radius: 24), -math.pi / 2, tau * f, false, pen(0xf2ffd000));
+    if (g == Gun.rifle) return; // nothing on the rifle moves
     final x = w.x + math.cos(a) * (14 + out * 14) - math.sin(a) * wob, y = w.y + math.sin(a) * (14 + out * 14) + math.cos(a) * wob + 2 + out * 4;
     final mag = RRect.fromLTRBR(x - 4, y - 7, x + 4, y + 7, const Radius.circular(2)); // the magazine slides out, wobbles and snaps back in
     c.drawRRect(mag, Paint()..color = const Color(0xffb8bec6));

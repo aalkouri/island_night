@@ -256,6 +256,28 @@ void main() {
     g.pressAct(false);
     g.world.reload(g.me);
     await shot('reload', rock.x - 34, rock.y + 6, 20, frames: 24);
+    // the rifle being aimed, and being reloaded
+    g.me.gear.add('rifle');
+    g.me
+      ..gun = Gun.rifle
+      ..mag[Gun.rifle] = 1
+      ..bag[DropKind.ammoR] = 5
+      ..reload = 0;
+    for (final (n, a) in [0.0, 2.2, -1.2].indexed) {
+      g.me
+        ..raised = 0
+        ..mag[Gun.rifle] = 1;
+      g.pressHit(true);
+      g.aim = a;
+      await shot('rifle_aim$n', rock.x - 34, rock.y + 6, 20, frames: 24);
+      expect(find.text('AIM'), findsOneWidget);
+      g.pressHit(false);
+      g.world.nextWeapon(g.me);
+      g.me.gun = Gun.rifle;
+    }
+    g.me.mag[Gun.rifle] = 0;
+    g.world.reload(g.me);
+    await shot('rifle_reload', rock.x - 34, rock.y + 6, 20, frames: 30);
     g.me.gun = null;
     // what each class carries, from the front and from the side
     g.setZoom(1.2);

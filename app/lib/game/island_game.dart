@@ -1141,7 +1141,6 @@ class IslandGame extends Game {
         c.save();
         c.translate(w.x, w.y + 10 - h * .42);
         c.rotate(a);
-        if (p.reload > 0) c.rotate(.5 * math.sin(p.reload / gun.reloadSec * math.pi));
         c.scale(1, math.cos(a) < 0 ? -1 : 1);
         c.translate(8 - kick, 0);
         _pic(c, gi, len, len * gi.height / gi.width, .15, .45);
@@ -1324,7 +1323,7 @@ class IslandGame extends Game {
 
   /// Where the dragged ATTACK or ACT button is pointing.
   void _aimArrow(Canvas c) {
-    final a = hit && aim != null ? aim : act ? actAim : null, w = _who[me.id];
+    final a = hit && aim != null ? (me.gun == null ? aim : null) : act ? actAim : null, w = _who[me.id];
     if (a == null || w == null) return;
     c.save();
     c.translate(w.x, w.y);

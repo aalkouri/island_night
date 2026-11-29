@@ -1,6 +1,8 @@
 // How creatures look and move on screen (the tables are CRE in public/sprites.js).
 part of 'island_game.dart';
 
+const double gunUp = -8.5; // how high a gun is held: the middle of the player, seen from the feet up
+
 enum _Gait { float, squish, stomp, trot, walk, hop, waddle }
 
 class _Look {
@@ -216,10 +218,14 @@ extension _MobPictures on IslandGame {
     for (final p in world.players) {
       final v = _who[p.id], k = _clamp(p.raised / aimSec, 0, 1);
       if (v == null || p.gun == null || p.raised <= 0 || p.down) continue;
-      final cs = math.cos(p.gunDir), sn = math.sin(p.gunDir), o = Offset(v.x, v.y);
-      c.drawLine(o + Offset(cs, sn) * 50, o + Offset(cs, sn) * (50 + 270 * k), Paint()
-        ..color = Color.fromRGBO(255, 213, 79, .25 + .5 * k)
-        ..strokeWidth = 2); // a gun being aimed: the line grows until it fires
+      // a thin dashed line from the muzzle, about as long as a person is tall (half that for the pistol): the bullet itself goes farther
+      final cs = math.cos(p.gunDir), sn = math.sin(p.gunDir), o = Offset(v.x, v.y + gunUp) + (p.boat == null ? Offset.zero : v.seat), from = p.gun == Gun.rifle ? 60.0 : 36.0;
+      final pen = Paint()
+        ..color = Color.fromRGBO(255, 244, 214, .45 + .5 * k)
+        ..strokeWidth = 1;
+      for (var d = 0.0; d < (p.gun == Gun.rifle ? 50 : 25); d += 9) {
+        c.drawLine(o + Offset(cs, sn) * (from + d), o + Offset(cs, sn) * (from + d + 5), pen);
+      }
     }
     for (final s in world.shots) {
       final x = s.x + s.vx * _acc, y = s.y + s.vy * _acc;
