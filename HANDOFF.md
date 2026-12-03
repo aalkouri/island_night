@@ -131,3 +131,11 @@ Server → client: `init` (full world on join), `s` (snapshot), plus events such
 
 ## 9. Recent direction (latest commits)
 Shark fin/leap/dive animations; polar bears at half health (500); breakable cabin doors; the ability unlocker sells once; cabin window sunbeams; campfire level boosts healing/stamina; restyled sign-in screen; volcano cultists; new map version without small islands; weapon switching and ammo; traveling vendor; anti-save-scum rules. Use `git log --oneline` for the full history (≈165 commits, all descriptive).
+
+## Open items (from the 2026-12-03 history review)
+
+- **Unpushed commit on the owner's PC:** `4cbd861` (the Play button) never reached GitHub, because of a credential outage at the time. Push it from the PC.
+- **modd.io cover:** the wide title logo was uploaded (Dec 2) but was still "checking" after four minutes. It may be cropped; a square version on a dark background was the suggested fix.
+- **Android and Play:** status unclear. A two-phone co-op test hasn't been done. The 3-player lag was not confirmed fixed.
+- **Server:** the DigitalOcean droplet resize and a `doctl` login are still pending. A Nov 20 session declined a nightly 10 pm shutdown, because DigitalOcean bills powered-off droplets; it offered a resize or a snapshot instead.
+- **Deploy:** pushes to `main` deploy within a minute, and the server restarts, which ends games in progress. Merge this branch only when a restart is fine.
