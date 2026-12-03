@@ -32,6 +32,7 @@
 - `public/classes.js` and `public/recipes.js`: code shared by server and client (UMD, `GC` and `RC`). A syntax error in either one breaks the server too.
 - `public/sprites.js`: WebP sprites, named `<name>_front`, `_side` and `_back`. Register each new sprite in its tables. Code-drawn art is the fallback, and `?nosprites` turns sprites off.
 - `app/lib/sim/` holds the rules ported to Dart, and `app/lib/game/` the Flame rendering.
+- The **modd.io port** is a separate folder outside this repo: `C:/Users/aalko/moddio-ports/island-game`. See HANDOFF.md §10.
 
 ## Checks
 - Web syntax:

@@ -131,3 +131,10 @@ Server → client: `init` (full world on join), `s` (snapshot), plus events such
 
 ## 9. Recent direction (latest commits)
 Shark fin/leap/dive animations; polar bears at half health (500); breakable cabin doors; the ability unlocker sells once; cabin window sunbeams; campfire level boosts healing/stamina; restyled sign-in screen; volcano cultists; new map version without small islands; weapon switching and ammo; traveling vendor; anti-save-scum rules. Use `git log --oneline` for the full history (≈165 commits, all descriptive).
+
+## 10. The modd.io port (separate folder, not in this repo)
+- **Where:** `C:\Users\aalko\moddio-ports\island-game` (not a git repo; `island-game-v1-backup.tgz` / `-v2-backup.tgz` beside it are the only history, so make a new `.tgz` backup before big changes). Published on modd.io as `island-night-507009` (`moddio.json`). `tap-game/` beside it is an unrelated game.
+- **What it is:** the same game ported to the `moddio` SDK (TypeScript, deterministic sim run on every player's machine and in the room). Read its `AGENTS.md`, `PORTING.md` (how the port maps to this repo, and what was dropped) and `llms.txt` (the whole SDK) before editing.
+- **Layout:** `sim.ts` + `shared/room.ts` (the rules, = `server.js`'s `class Room`; no `Math.random`/`Date`/timers, plain data only), `shared/worldgen*.ts`, `shared/classes.ts`, `shared/recipes.ts`, `server.ts` (platform save hooks), `client/game.ts` (the whole page: renderer, HUD, menus, audio, lobby), `client/net.ts` (server list, input).
+- **Checks:** `npx moddio test` and `npm run smoke` after any change to `sim.ts` or `shared/`. No account sign-in there: the modd.io player is the identity, saves are the platform save.
+- **Not mirrored automatically:** a rule change here or in `app/` does not reach the modd.io port unless it is made there too (version 2 of the port copied the app's rules; see "Version 2" in `PORTING.md`). The modd.io-only lobby (server list, Host, private games) belongs only to the port, not to the app.
