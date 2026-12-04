@@ -124,7 +124,7 @@ class Player {
   final Input input = Input();
   double x = 0, y = 0, facing = math.pi / 2, sta, staMost, tea = 0, staWait = 0, actWait = 0, hitWait = 0, hp, kx = 0, ky = 0, kt = 9; // k: being knocked back
   final double maxHp;
-  bool tired = false, down = false, _actBefore = false;
+  bool tired = false, down = false, _actBefore = false, _actDone = false; // _actDone: this press opened something, so holding it does nothing more (no swing) until you let go
   int xp, kills = 0;
   final Set<String> gear = {}; // axe, pick, spear, sword, rod, pistol, rifle, and armor: ah, al, ab
   int isl = 0; // the island it stands on, -1 at sea
@@ -476,6 +476,7 @@ class World {
     if (p.down) return;
     final edge = inp.act && !p._actBefore;
     p._actBefore = inp.act;
+    if (!inp.act) p._actDone = false;
     final hurtOne = downNear(p);
     if (hurtOne != null && inp.act) {
       if (hypot(inp.dx, inp.dy) < .1) _helpUp(p, hurtOne, dt);
@@ -659,13 +660,21 @@ class World {
   }
 
   void _act(Player p, bool edge) {
+    if (!edge && p._actDone) return; // (still holding the press that opened it)
     if (edge) {
       final b = _boatNear(p);
-      if (b != null) return _enterBoat(p, b);
+      if (b != null) {
+        p._actDone = true;
+        return _enterBoat(p, b);
+      }
       final chest = _chestNear(p);
-      if (chest != null) return _openChest(p, chest);
+      if (chest != null) {
+        p._actDone = true;
+        return _openChest(p, chest);
+      }
       final pool = _poolNear(p);
       if (pool != null) {
+        p._actDone = true;
         p.actWait = .6;
         if (p.gear.contains('rod')) return _castAt(p, pool);
         events.add(ToastEv('You need a fishing rod. The Fisherman trader sells one.', p.id));
@@ -673,6 +682,7 @@ class World {
       }
       final g = _gateNear(p);
       if (g != null) {
+        p._actDone = true;
         p.actWait = .3;
         if (g.broken) {
           events.add(ToastEv('This door is smashed. It will be mended by morning.', p.id));
@@ -686,6 +696,7 @@ class World {
     if (edge) {
       final l = _traderNear(p);
       if (l != null) {
+        p._actDone = true;
         p.actWait = .4;
         events.add(TradeEv(p.id, l));
         return;
@@ -696,6 +707,7 @@ class World {
     final st = aimed != null ? null : _stationNear(p);
     if (st != null) {
       if (!edge) return;
+      p._actDone = true;
       p.actWait = .4;
       events.add(OpenEv(p.id, st));
       return;
@@ -723,6 +735,7 @@ class World {
     final best = p.input.actAiming ? aimed : _nearest(p), camp = campAt(p.x, p.y);
     if (best == null && camp != null && !benchIn(camp)) {
       if (!edge) return;
+      p._actDone = true;
       p.actWait = .4; // no bench yet: ACT in camp opens the menu to place the first one
       events.add(OpenEv(p.id, null));
       return;

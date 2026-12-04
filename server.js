@@ -165,7 +165,7 @@ const HOME_R = 150, HOME_RATE = 1.0;   // a spitter's glob starts to curve towar
 const CULT = { fire: 24, melee: 46 };   // a mage's fireball and a zealot's blow (before +4% per night and armor)
 const VIL_DMG = { arrow: 22, melee: 18 };   // raiding / camp villagers: an archer's arrow and a villager's blow (was 6 and 7), before the +4% per night and before armor
 // [infight] experiment: different species fight each other (set to false to switch it off; see the INFIGHT block in Room to remove it)
-const INFIGHT = true, FIGHT_SEE = 280, FIGHT_PLAYER = 380;
+const INFIGHT = true, FIGHT_SEE = 280, FIGHT_PLAYER = 380, FIGHT_VIEW_X = 800, FIGHT_VIEW_Y = 520;   // animals only fight where a player could see it (about a screen around them): no brawls heard off screen
 const VEND = { every: 3, boat: 150, walk: 70, sight: 1100, leaveAt: 90 + 30 - 10 };   // traveling vendor: every 3rd day; he leaves 10 s before night (night starts at 120 s)
 const GUN_MAG = { pistol: 6, rifle: 1 }, GUN_RELOAD = { pistol: 1.5, rifle: 3.2 };   // rounds per magazine, seconds to reload
 const GHOST_SEC = 30;   // a player who disconnects at night / near enemies stays in the world this long
@@ -1334,6 +1334,7 @@ class Room {
     const sp = this.fightSpecies(c, kind); if (!sp) return false;
     if (kind === 'w' && (c.st === 1 || c.st === 2)) return false;   // chasing a player / running home: normal behaviour
     const ci = c.isl | 0; for (const p of P) if (!p.down && !p.boat && (this.onIsland(p, ci)) && Math.hypot(p.x - c.x, p.y - c.y) < FIGHT_PLAYER) return false;   // a player is close: deal with the player
+    if (!P.some(p => Math.abs(p.x - c.x) < FIGHT_VIEW_X && Math.abs(p.y - c.y) < FIGHT_VIEW_Y)) return false;   // nobody can see it: no fighting off screen
     const f = this.fightPrey(c, kind, sp); if (!f) return false;
     const t = f.o, d = Math.max(1, Math.hypot(t.x - c.x, t.y - c.y)), ux = (t.x - c.x) / d, uy = (t.y - c.y) / d, is = this.islands[ci] || this.islands[0];
     c.fa = Math.atan2(uy, ux);
@@ -1701,7 +1702,7 @@ class Room {
       const c = GC.BY[p.cls], i = p.inp;
       p.actcd -= dt; p.hitcd -= dt; p.abilCd = Math.max(0, (p.abilCd || 0) - dt);
       const B = p.buff; for (const k in B) if (B[k] > 0) B[k] = Math.max(0, B[k] - dt);
-      const actEdge = i.act && !p.actPrev; p.actPrev = i.act;
+      const actEdge = i.act && !p.actPrev; p.actPrev = i.act; if (!i.act) p.actDone = 0;   // actDone: this press opened something, so holding it does nothing more (no swing) until you let go
       if (p.boat) {   // aboard a boat: the boat carries you; ACT gets you out near land. Passengers (not the captain) can shoot projectiles with ATTACK
         p.aim = 0; p.tf = 0;
         p.staCd -= dt; if (p.staCd <= 0) p.sta = Math.min(p.smax || STA.max, p.sta + STA.regen * dt);   // stamina comes back while you sail
@@ -1753,18 +1754,19 @@ class Room {
       if (i.act) {
         const mate = P.find(q => q.down && dist(p, q) < 60);
         if (mate) { if (m <= 0.1) { mate.rev += dt * c.rev; mate.rv = 1; } }   // you have to stand still while reviving
-        else if (actEdge && this.boatNear(p)) this.enterBoat(p, this.boatNear(p));
-        else if (actEdge && this.lootNear(p, 'chest')) this.openChest(p, this.lootNear(p, 'chest'));
-        else if (actEdge && !p.gear.rod && this.poolNear(p)) { send(p.ws, { t: 'toast', msg: 'You need a fishing rod to fish - the Fisherman trader sells one.' }); p.actcd = 0.6; }
-        else if (actEdge && (!p.fishing || Date.now() - p.fishing.t > 40000) && this.poolNear(p)) { const q = this.poolNear(p); p.fishing = { id: q.id, t: Date.now() }; p.actcd = 0.5; send(p.ws, { t: 'fishgame', id: q.id, kind: q.kind }); }
-        else if (actEdge && this.gateNear(p)) { const g = this.gateNear(p); if (g.broken) send(p.ws, { t: 'toast', msg: 'This door is smashed - it will be mended by morning.' }); else g.open = g.open ? 0 : 1; p.actcd = 0.3; }
-        else if (actEdge && this.lootNear(p, 'trader')) { const l = this.lootNear(p, 'trader'); send(p.ws, { t: 'open', what: 'trader', id: l.id, ty: l.trader }); }
+        else if (actEdge && this.boatNear(p) && (p.actDone = 1)) this.enterBoat(p, this.boatNear(p));
+        else if (actEdge && this.lootNear(p, 'chest') && (p.actDone = 1)) this.openChest(p, this.lootNear(p, 'chest'));
+        else if (actEdge && !p.gear.rod && this.poolNear(p) && (p.actDone = 1)) { send(p.ws, { t: 'toast', msg: 'You need a fishing rod to fish - the Fisherman trader sells one.' }); p.actcd = 0.6; }
+        else if (actEdge && (!p.fishing || Date.now() - p.fishing.t > 40000) && this.poolNear(p) && (p.actDone = 1)) { const q = this.poolNear(p); p.fishing = { id: q.id, t: Date.now() }; p.actcd = 0.5; send(p.ws, { t: 'fishgame', id: q.id, kind: q.kind }); }
+        else if (actEdge && this.gateNear(p) && (p.actDone = 1)) { const g = this.gateNear(p); if (g.broken) send(p.ws, { t: 'toast', msg: 'This door is smashed - it will be mended by morning.' }); else g.open = g.open ? 0 : 1; p.actcd = 0.3; }
+        else if (actEdge && this.lootNear(p, 'trader') && (p.actDone = 1)) { const l = this.lootNear(p, 'trader'); send(p.ws, { t: 'open', what: 'trader', id: l.id, ty: l.trader }); }
+        else if (p.actDone) { }   // (still holding the press that opened it)
         else if (p.actcd <= 0) {
           const aimed = i.aa ? this.pickRes(p, i.aaim) : null;   // ACT dragged towards something: work on that (not on the fire or a station)
           const FF = aimed ? null : this.fireNear(p, 80);
           let stn = null, sd = 1e9; for (const st of this.struct) { if (st.k !== 'bench' && st.k !== 'chest' && st.k !== 'pot' && st.k !== 'smelter') continue; const dd = Math.hypot(p.x - st.x, p.y - st.y); if (dd < st.r + REACH && dd < sd) { sd = dd; stn = st; } }   // the nearest station in reach
           if (aimed || (stn && FF && Math.hypot(p.x - FF.x, p.y - FF.y) < sd)) stn = null;   // the fire is closer than the station: ACT feeds the fire
-          if (stn) { if (actEdge) { p.actcd = 0.4; send(p.ws, { t: 'open', what: stn.k, id: stn.id }); } }   // every station opens its menu; the smelter only starts when you put rocks in
+          if (stn) { if (actEdge) { p.actcd = 0.4; p.actDone = 1; send(p.ws, { t: 'open', what: stn.k, id: stn.id }); } }   // every station opens its menu; the smelter only starts when you put rocks in
           else if (FF) {   // the main fire or any campfire: wood refuels it, stone (gold from level 10) levels it up
             const ff = FF.f, mxF = RC.fuelMax(ff.lvl), per = 15 * c.feed, need = mxF - ff.fuel;
             if (p.wood > 0 && need > per * 0.5) { const n = Math.min(p.wood, 5, Math.ceil(need / per)); ff.fuel = Math.min(mxF, ff.fuel + n * per); p.wood -= n; p.actcd = 0.3; this.did(p, 'feed'); }   // only as much wood as the gauge needs, and at most 5 per press
@@ -1781,7 +1783,7 @@ class Room {
                 else if (best.k === 'b') this.spill(best, Math.max(1, Math.round(2 * c.food)));   // little strawberries pop out around the bush
                 else this.spill(best, Math.max(1, Math.round(SPILL[best.k] * (best.k === 'r' ? c.stone : c.wood))));
               }
-            } else if (this.campOf(p) && !this.struct.some(st => st.k === 'bench' && this.inCamp(this.campOf(p), st))) { if (actEdge) { p.actcd = 0.4; send(p.ws, { t: 'open', what: 'bench', id: 0 }); } }   // no bench yet: ACT in camp opens the build menu so you can place the first one
+            } else if (this.campOf(p) && !this.struct.some(st => st.k === 'bench' && this.inCamp(this.campOf(p), st))) { if (actEdge) { p.actcd = 0.4; p.actDone = 1; send(p.ws, { t: 'open', what: 'bench', id: 0 }); } }   // no bench yet: ACT in camp opens the build menu so you can place the first one
             else if (p.gear.rod && !p.boat && this.isWater(p.x + Math.cos(p.fa) * 80, p.y + Math.sin(p.fa) * 80)) {   // fishing rod at the shore: ACT casts
               if (!this.spendSta(p, STA.bush)) { p.actcd = 0.3; this.winded(p); }
               else { p.actcd = 1.1; p.sw = (p.sw + 1) & 255; p.swk = 1; p.swa = p.fa; if (Math.random() < 0.5) { const n = Math.min(Math.max(1, Math.round(2 * c.food)), Math.max(0, BAG_MAX - p.food)); p.food += n; send(p.ws, { t: 'fish', n }); } else send(p.ws, { t: 'fish', n: 0 }); }

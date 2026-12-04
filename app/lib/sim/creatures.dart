@@ -608,9 +608,10 @@ extension Creatures on World {
 
   MobKind _species(MobKind k) => k == MobKind.alpha ? MobKind.wolf : k;
 
-  /// Different kinds of animal hunt each other while no player is about. True = it spent this step on that.
+  /// Different kinds of animal hunt each other while no player is about, but only on someone's screen. True = it spent this step on that.
   bool _animalFight(Mob w, _Beast b, double dt) {
     if (w.state != 0 || _nearestPlayer(w.isl, w.x, w.y, 380).$1 != null) return false;
+    if (!players.any((p) => (p.x - w.x).abs() < 800 && (p.y - w.y).abs() < 520)) return false; // only where a player could see it: no brawls heard off screen
     Mob? t;
     var bd = 280.0;
     for (final m in mobs) {

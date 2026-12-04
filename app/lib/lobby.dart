@@ -40,7 +40,7 @@ class TitlePage extends StatelessWidget {
                               padding: const EdgeInsets.all(12),
                               child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                                 SizedBox(height: 116, child: OverflowBox(maxWidth: 372, maxHeight: 140, child: Image.asset('assets/ui/logo.webp', width: 372, semanticLabel: 'Island Night'))), // its glow reaches further
-                                Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.center, children: [ // (the quests sit halfway down the panel, on its right)
                                   if (aside != null && box.maxWidth >= 660) const SizedBox(width: 142), // keeps the panel in the middle
                                   Flexible(
                                     child: Container(
@@ -50,7 +50,7 @@ class TitlePage extends StatelessWidget {
                                       child: Column(children: children),
                                     ),
                                   ),
-                                  if (aside != null) Padding(padding: const EdgeInsets.only(left: 6, top: 6), child: aside),
+                                  if (aside != null) Padding(padding: const EdgeInsets.only(left: 6), child: aside),
                                 ]),
                               ]),
                             ),
