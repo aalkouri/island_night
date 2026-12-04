@@ -1884,12 +1884,15 @@ function initApple(clientId) {
   });
   document.addEventListener('AppleIDSignInOnFailure', ev => { const e = ev.detail && ev.detail.error; if (e && e !== 'popup_closed_by_user' && e !== 'user_cancelled_authorize') $('lmsg').textContent = 'Apple sign-in was cancelled or failed.'; });
 }
+// Playgama Bridge: only the portal zip loads its SDK (first in <head>). It starts at once, and Playgama is told 'game_ready' when the sign-in screen or lobby is up (its loader stays until then). Without the SDK (website, app, other portals, ad blockers) this does nothing.
+const bridgeUp = window.bridge && bridge.initialize ? Promise.race([Promise.resolve().then(() => bridge.initialize()), new Promise(r => setTimeout(r, 8000))]).catch(e => console.warn('Playgama Bridge did not start', e)) : Promise.resolve();
+function portalReady() { bridgeUp.then(() => { try { if (window.bridge && bridge.platform) bridge.platform.sendMessage('game_ready'); } catch (e) { console.warn('game_ready failed', e); } }); }
 (async function boot() {
   try { cfg = await (await fetch(BASE + '/api/config', { cache: 'no-store' })).json(); } catch (e) { cfg = {}; }
   if (cfg.google && !window.IN_APP) initGoogle(cfg.google);   // (Google / Apple pop-ups do not work inside an app's web view: the app signs in with an emailed code)
   if (cfg.apple && !window.IN_APP) initApple(cfg.apple);
-  if (token) { const r = await post('/api/auth/session', { token }); if (r.ok) { loggedIn(r); return; } token = ''; try { localStorage.removeItem('tok'); } catch (e) { } }
-  showLogin('');
+  if (token) { const r = await post('/api/auth/session', { token }); if (r.ok) { loggedIn(r); portalReady(); return; } token = ''; try { localStorage.removeItem('tok'); } catch (e) { } }
+  showLogin(''); portalReady();
 })();
 
 $('go').onclick = () => {
