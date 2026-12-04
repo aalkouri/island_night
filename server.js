@@ -51,6 +51,25 @@ function claimLegacy(email, pid) {
   Object.assign(p, { d: old.d, owned: old.owned.slice(), k: old.k, n: old.n, last: old.last });
   delete profiles[pid]; pcount--; dirty = true;
 }
+function mergeGuest(email, gtok) {   // a portal guest signs in: what they earned as a guest moves into the account (nothing is lost), and the guest key stops working
+  const g = auth.sessionEmail(gtok); if (!g || !auth.isGuest(g) || g === email || auth.isGuest(email)) return;
+  const gp = profiles[g], p = acct(email, true); if (!p) return;
+  if (gp) {
+    const fresh = !p.d && !p.owned.length && !p.n && !p.bn && !Object.keys(p.xp || {}).length;
+    if (fresh) { for (const k of ['d', 'owned', 'k', 'n', 'bn', 'xp', 'abil', 'last', 'h']) if (gp[k] !== undefined) p[k] = gp[k]; }
+    else {
+      p.d += gp.d || 0; p.k = (p.k || 0) + (gp.k || 0); p.n = Math.max(p.n || 0, gp.n || 0); p.bn = Math.max(p.bn || 0, gp.bn || 0);
+      for (const c of gp.owned || []) if (!p.owned.includes(c)) p.owned.push(c);
+      if (gp.xp) { p.xp = p.xp || {}; for (const c in gp.xp) p.xp[c] = Math.max(p.xp[c] || 0, gp.xp[c]); }
+      if (gp.abil) p.abil = Object.assign({}, gp.abil, p.abil || {});
+    }
+    if (gp.save && !p.save) { try { fs.renameSync(saveFile(g), saveFile(email)); p.save = gp.save; } catch (e) { } }   // the guest's saved game comes along if the account has none (still loadable once)
+    else if (gp.save) eraseSaveOf(g);
+    delete profiles[g]; pcount--;
+  }
+  dirty = true; auth.deleteSessions(g);
+}
+{ const old = Date.now() - 30 * 864e5; let n = 0; for (const e in profiles) { const p = profiles[e]; if (e.startsWith('guest:') && !p.d && !p.n && !(p.owned || []).length && !p.save && (p.t || 0) < old) { delete profiles[e]; n++; } } if (n) { pcount -= n; dirty = true; console.log('pruned', n, 'empty guest profiles'); } }   // guests who never got anywhere are forgotten after a month
 const ownedOf = p => GC.DEFAULT_OWNED.concat(p ? p.owned : []);
 function guideOf(p) { if (p.h === undefined) { p.h = !p.bn && !p.n ? [] : null; dirty = true; } return p.h; }   // the guide is for new players: an account that has already survived a night has it off until it is turned on
 const view = p => ({ day: today(), q: p && p.q && p.q.day === today() ? p.q : { day: today(), n: [0, 0, 0], s: 0 }, h: p ? guideOf(p) : null, save: p && p.save ? { at: p.save.at, n: p.save.n, bytes: p.save.bytes, gz: p.save.gz } : null, abil: p && p.abil ? Object.keys(p.abil) : [], d: p ? p.d : 0, owned: ownedOf(p), last: p && ownedOf(p).includes(p.last) ? p.last : 'forester', n: p ? p.n : 0, bn: p ? p.bn || 0 : 0, xp: p && p.xp ? p.xp : {} });
@@ -89,7 +108,7 @@ function body(q) {
   });
 }
 const clientIp = q => { const x = q.headers['x-forwarded-for']; return (x ? String(x).split(',').pop().trim() : q.socket.remoteAddress) || ''; };
-const login = (email, tok, extra) => Object.assign({ ok: true, token: tok, email }, extra || {}, { profile: view(acct(email, true)) });
+const login = (email, tok, extra) => Object.assign({ ok: true, token: tok, email: auth.isGuest(email) ? '' : email, guest: auth.isGuest(email) }, extra || {}, { profile: view(acct(email, true)) });
 
 async function api(q, s, u) {
   const ip = clientIp(q);
@@ -102,15 +121,19 @@ async function api(q, s, u) {
     case '/api/auth/email/verify': {
       if (!auth.allow('v:' + ip, 40, 3600e3)) return json(s, 200, { ok: false, err: 'Too many tries. Please try again later.' });
       const r = auth.verifyEmail(b.email, b.code); if (!r.ok) return json(s, 200, r);
-      claimLegacy(r.email, b.pid); return json(s, 200, login(r.email, auth.createSession(r.email)));
+      claimLegacy(r.email, b.pid); mergeGuest(r.email, b.guest); return json(s, 200, login(r.email, auth.createSession(r.email)));
     }
     case '/api/auth/google': {
       const r = await auth.verifyGoogle(b.credential); if (!r.ok) return json(s, 200, r);
-      claimLegacy(r.email, b.pid); return json(s, 200, login(r.email, auth.createSession(r.email), { name: r.name }));
+      claimLegacy(r.email, b.pid); mergeGuest(r.email, b.guest); return json(s, 200, login(r.email, auth.createSession(r.email), { name: r.name }));
     }
     case '/api/auth/apple': {
       const r = await auth.verifyApple(b.credential); if (!r.ok) return json(s, 200, r);
-      claimLegacy(r.email, b.pid); return json(s, 200, login(r.email, auth.createSession(r.email), { name: r.name }));
+      claimLegacy(r.email, b.pid); mergeGuest(r.email, b.guest); return json(s, 200, login(r.email, auth.createSession(r.email), { name: r.name }));
+    }
+    case '/api/auth/guest': {   // game portals: play at once without signing in
+      if (!auth.allow('g:' + ip, 100, 3600e3) || !auth.allow('gall', 5000, 3600e3) || pcount > 150000) return json(s, 200, { ok: false, err: 'Too many new players right now. Please try again later.' });
+      const g = auth.createGuest(); return json(s, 200, login(g.email, g.token));
     }
     case '/api/auth/session': { const e = auth.sessionEmail(b.token); return json(s, 200, e ? login(e, b.token) : { ok: false }); }
     case '/api/auth/logout': auth.logout(b.token); return json(s, 200, { ok: true });

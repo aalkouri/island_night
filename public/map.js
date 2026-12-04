@@ -7,7 +7,7 @@ const mkey = (cx, cy) => (cx + 400) * 1000 + (cy + 400);
 
 function mapInit(m) {
   mapRoom = m.room; mapCells = new Set();
-  try { const s = JSON.parse(localStorage.getItem('map_' + mapRoom) || '[]'); for (const k of s) mapCells.add(k); } catch (e) { }
+  try { const s = JSON.parse(KV.get('map_' + mapRoom) || '[]'); for (const k of s) mapCells.add(k); } catch (e) { }
   const isl = [[0, 0, m.R, 'f']].concat((m.isl || []).slice(1));
   let ext = 1; for (const [x, y, r, , ss] of isl) { const rr = r * (ss ? RC.SHAPE_MAX : 1); ext = Math.max(ext, Math.abs(x) + rr, Math.abs(y) + rr); }
   mapAll = { ext: ext * 1.06, isl };
@@ -50,7 +50,7 @@ setInterval(() => {
   const cx = Math.round(me.x / MCELL), cy = Math.round(me.y / MCELL);
   for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const k = mkey(cx + dx, cy + dy); if (!mapCells.has(k)) { mapCells.add(k); mapDirty = true; } }
 }, 600);
-setInterval(() => { if (mapDirty && mapRoom) { mapDirty = false; try { localStorage.setItem('map_' + mapRoom, JSON.stringify([...mapCells])); } catch (e) { } } if (mapOpen) drawMap(); }, 2500);
+setInterval(() => { if (mapDirty && mapRoom && !window.PSTORE) { mapDirty = false; try { KV.set('map_' + mapRoom, JSON.stringify([...mapCells])); } catch (e) { } } if (mapOpen) drawMap(); }, 2500);
 
 function drawMap() {
   const cv = $('mapCv'); if (!cv || typeof S === 'undefined' || !S) return;

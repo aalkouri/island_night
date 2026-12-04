@@ -447,7 +447,7 @@ const T_ALIEN = tex(84, 84, g => {
 
 // ---------- renderer ----------
 // Picture sharpness adapts to the device: it starts at the screen's own density (max 2) and steps down by itself (2 > 1.5 > 1.25 > 1) while the frame rate stays low; the choice is remembered. ?res=2 (or any 1-2) forces a value and turns the automatic step-down off.
-const RESQ = (() => { let forced = null, saved = 0; try { const m = /[?&]res=([\d.]+)/.exec(location.search); if (m) { forced = Math.max(1, Math.min(2, +m[1] || 2)); localStorage.setItem('in_res', forced); localStorage.setItem('in_resf', '1'); } else { saved = parseFloat(localStorage.getItem('in_res')) || 0; forced = localStorage.getItem('in_resf') === '1' ? saved : null; } } catch (e) { } return { forced: forced !== null && forced > 0, v: Math.min(window.devicePixelRatio || 1, 2, saved > 0 ? saved : 2) }; })();
+const RESQ = (() => { let forced = null, saved = 0; try { const m = /[?&]res=([\d.]+)/.exec(location.search); if (m) { forced = Math.max(1, Math.min(2, +m[1] || 2)); KV.set('in_res', forced); KV.set('in_resf', '1'); } else { saved = parseFloat(KV.get('in_res')) || 0; forced = KV.get('in_resf') === '1' ? saved : null; } } catch (e) { } return { forced: forced !== null && forced > 0, v: Math.min(window.devicePixelRatio || 1, 2, saved > 0 ? saved : 2) }; })();
 const app = new PIXI.Application({ resizeTo: window, backgroundColor: 0x0d2a40, antialias: true, resolution: RESQ.v, autoDensity: true });
 document.body.insertBefore(app.view, document.body.firstChild);
 app.view.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
@@ -504,8 +504,8 @@ const FLY_MAX = 140, FLY_DENS = 22 / (760 * 760);
 const flies = []; for (let i = 0; i < FLY_MAX; i++) { const s = new PIXI.Sprite(T_GLOW); s.anchor.set(.5); s.tint = 0xd8ff6a; s.blendMode = BM.ADD; s.scale.set(.14); s.fx = rnd(-1.08, 1.08); s.fy = rnd(-1.08, 1.08); s.ph = rnd(0, TAU); overL.addChild(s); flies.push(s); }
 
 const UZ_MIN = .4 / .75, UZ_MAX = 1.8;   // furthest zoom-out shows 25% less than it used to (was .4)
-let UZ = 0.85; try { const s = parseFloat(localStorage.getItem('in_zoom')); if (s > 0) UZ = Math.max(UZ_MIN, Math.min(UZ_MAX, s)); } catch (e) {}
-function setZoom(v) { UZ = Math.max(UZ_MIN, Math.min(UZ_MAX, v)); try { localStorage.setItem('in_zoom', UZ); } catch (e) {} resize(); }
+let UZ = 0.85; try { const s = parseFloat(KV.get('in_zoom')); if (s > 0) UZ = Math.max(UZ_MIN, Math.min(UZ_MAX, s)); } catch (e) {}
+function setZoom(v) { UZ = Math.max(UZ_MIN, Math.min(UZ_MAX, v)); try { KV.set('in_zoom', UZ); } catch (e) {} resize(); }
 function resize() {
   W = innerWidth; H = innerHeight; Z = Math.min(W, H) / 620 * UZ;
   water.width = W; water.height = H; waterF.uniforms.uRes = [W, H]; waterF.uniforms.uZoom = Z;
@@ -550,7 +550,7 @@ setInterval(() => {   // every 2 s: if the game is running slowly, draw fewer pi
   if (fps < 42) slowN++; else slowN = 0;
   const r = app.renderer.resolution; if (slowN < 2 || r <= 1.01) return;
   const nr = r > 1.6 ? 1.5 : r > 1.3 ? 1.25 : 1; slowN = 0; qHold = now + 5000;
-  app.renderer.resolution = nr; try { localStorage.setItem('in_res', nr); } catch (e) { } lastWH = ''; fit();
+  app.renderer.resolution = nr; try { KV.set('in_res', nr); } catch (e) { } lastWH = ''; fit();
 }, 2000);
 function refit() { fit(); for (const t of [60, 200, 500, 1000]) setTimeout(fit, t); }
 addEventListener('resize', refit); addEventListener('orientationchange', refit); addEventListener('pageshow', refit);
@@ -1713,14 +1713,15 @@ function hud() {
 // In the Android/iPhone app the game files are inside the app and window.GAME_BASE (set when the app is built) is the server's address; on the website it is empty.
 const BASE = window.GAME_BASE || '', WSBASE = BASE ? BASE.replace(/^http/, 'ws') : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
 const post = async (path, body) => { try { const r = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json(); } catch (e) { return { ok: false, err: 'Network problem. Check your connection.' }; } };
-let token = '', myEmail = '', cfg = {}, runOver = false;
-try { token = localStorage.getItem('tok') || ''; } catch (e) { }
+let token = '', myEmail = '', cfg = {}, runOver = false, isGuest = false;
+const PORTAL = !!window.PORTAL;   // the zip for game portals (set by deploy/portal-zip.js): guests first, sign-in optional, no Google/Apple
+try { token = KV.get('tok') || ''; } catch (e) { }
 function xpHud() {   // top-left: your level for the class you are playing and progress to the next one
   const el = $('xpL'); if (!el) return; const xp = PF.xp[sel] || 0, lv = GC.lvlOf(xp);
   el.textContent = lv >= GC.LV_MAX ? '⭐ Lv ' + lv + ' (max)' : '⭐ Lv ' + lv + ' · ' + (xp - GC.xpAt(lv)) + '/' + (GC.xpAt(lv + 1) - GC.xpAt(lv)) + ' xp';
 }
 const PF = { d: 0, owned: GC.DEFAULT_OWNED.slice(), xp: {}, bn: 0 };
-let sel = 'forester', hadCls = false; try { const sc = localStorage.getItem('cls'); if (sc) { sel = sc; hadCls = true; } } catch (e) { }
+let sel = 'forester', hadCls = false; try { const sc = KV.get('cls'); if (sc) { sel = sc; hadCls = true; } } catch (e) { }
 function chosen() {
   const c = GC.BY[sel] || GC.BY.forester, ic = $('cIcon');
   ic.textContent = '';
@@ -1744,7 +1745,7 @@ async function showGameOver(m) {
     '<div id="ovPool" style="display:none;margin-top:14px;font-size:22px;font-weight:800;color:#7fe9ff">Your gems: <span id="ovPoolN">💎 ' + m.before + '</span></div>' +
     '<div style="position:fixed;left:0;right:0;bottom:0;padding:14px;background:linear-gradient(transparent,#060d18 40%);display:flex;justify-content:center"><button id="ovAgain" style="min-width:min(300px,80vw);padding:15px 24px;font-size:20px;font-weight:900;border:0;border-radius:14px;background:linear-gradient(#3fd196,#17835a);color:#fff;box-shadow:0 4px 14px #0008;opacity:.45" disabled>Try again</button></div>';
   document.body.appendChild(o); requestAnimationFrame(() => o.style.opacity = 1);
-  $('ovAgain').onclick = () => { try { ws.close(); } catch (e) { } location.reload(); };
+  $('ovAgain').onclick = () => { try { ws.close(); } catch (e) { } $('ovAgain').disabled = true; portalAd(() => location.reload()); };
   setTimeout(() => { const b = $('ovAgain'); if (b) { b.disabled = false; b.style.opacity = 1; } }, 25000);   // never leave anyone stuck here
   o.addEventListener('pointerdown', e => { if (e.target.id !== 'ovAgain') skip = true; });   // tap anywhere to speed the count-up
   await sleepMs(700);
@@ -1773,10 +1774,10 @@ function setDia(n) { PF.d = n; document.querySelectorAll('.diaN').forEach(e => e
 function applyProfile(pr, useLast) {
   PF.owned = pr.owned; PF.xp = pr.xp || {}; PF.bn = pr.bn || 0; PF.abil = pr.abil || PF.abil; PF.save = pr.save || null; PF.q = pr.q || null; PF.h = pr.h === undefined ? null : pr.h; if (pr.day) QDAY = pr.day; setDia(pr.d); window.xLobby && xLobby(); window.questLobby && questLobby();
   if (useLast || !PF.owned.includes(sel)) sel = PF.owned.includes(pr.last) ? pr.last : 'forester';
-  try { localStorage.setItem('cls', sel); } catch (e) { }
+  try { KV.set('cls', sel); } catch (e) { }
   chosen(); buildPicker();
 }
-try { $('name').value = localStorage.getItem('nm') || ''; } catch (e) { }
+try { $('name').value = KV.get('nm') || ''; } catch (e) { }
 const q = new URLSearchParams(location.search).get('room'); if (q) $('room').value = q;
 
 // class picker
@@ -1797,7 +1798,7 @@ function buildPicker() {
     }
   }
 }
-function pick(id) { sel = id; try { localStorage.setItem('cls', id); } catch (e) { } chosen(); buildPicker(); $('picker').style.display = 'none'; }
+function pick(id) { sel = id; try { KV.set('cls', id); } catch (e) { } chosen(); buildPicker(); $('picker').style.display = 'none'; }
 let buying = null;
 function askBuy(id) {
   const c = GC.BY[id]; buying = id; const need = c.price - PF.d;
@@ -1822,15 +1823,15 @@ $('pickDone').onclick = () => { $('picker').style.display = 'none'; };
 
 // ---- sign in ----
 function showLogin(msg) { $('login').style.display = 'flex'; $('lmsg').textContent = msg || ''; $('stepEmail').style.display = ''; $('stepCode').style.display = 'none'; }
-function logoutUI(msg) { token = ''; myEmail = ''; try { localStorage.removeItem('tok'); } catch (e) { } if (ws) { try { ws.close(); } catch (e) { } ws = null; } myId = 0; $('picker').style.display = 'none'; $('buy').style.display = 'none'; showLogin(msg); }
+function logoutUI(msg) { token = ''; myEmail = ''; isGuest = false; try { KV.del('tok'); } catch (e) { } if (ws) { try { ws.close(); } catch (e) { } ws = null; } myId = 0; $('picker').style.display = 'none'; $('buy').style.display = 'none'; if (PORTAL) { $('login').style.display = 'none'; guestIn(); return; } showLogin(msg); }   // on a portal you go back to being a (new) guest instead of facing a sign-in wall
 function loggedIn(r) {
-  token = r.token || token; myEmail = r.email; try { localStorage.setItem('tok', token); localStorage.removeItem('pid'); } catch (e) { }
-  $('who').textContent = myEmail; $('login').style.display = 'none'; applyProfile(r.profile, !hadCls); hadCls = true; $('err').textContent = '';
-  try { const rr = JSON.parse(sessionStorage.getItem('runres') || 'null'); sessionStorage.removeItem('runres'); if (rr) $('runres').textContent = 'Last run: ' + rr.n + ' day' + (rr.n === 1 ? '' : 's') + ' survived  ·  +' + rr.d + ' 💎'; } catch (e) { }
-  let rj = 0; try { rj = +sessionStorage.getItem('rejoin') || 0; sessionStorage.removeItem('rejoin'); } catch (e) { }
+  token = r.token || token; myEmail = r.email; isGuest = !!r.guest; try { KV.set('tok', token); KV.del('pid'); } catch (e) { }
+  $('who').textContent = myEmail; $('acctWho').style.display = isGuest ? 'none' : ''; $('guestWho').style.display = isGuest ? '' : 'none'; $('login').style.display = 'none'; applyProfile(r.profile, !hadCls); hadCls = true; $('err').textContent = '';
+  try { const rr = JSON.parse(KV.session.get('runres') || 'null'); KV.session.del('runres'); if (rr) $('runres').textContent = 'Last run: ' + rr.n + ' day' + (rr.n === 1 ? '' : 's') + ' survived  ·  +' + rr.d + ' 💎'; } catch (e) { }
+  let rj = 0; try { rj = +KV.session.get('rejoin') || 0; KV.session.del('rejoin'); } catch (e) { }
   if (rj && Date.now() - rj < 20 * 60 * 1000 && $('room').value) setTimeout(() => $('go').onclick(), 0);   // dropped mid-game: jump straight back into the same room
 }
-const legacyPid = () => { try { return localStorage.getItem('pid') || ''; } catch (e) { return ''; } };
+const legacyPid = () => { try { return KV.get('pid') || ''; } catch (e) { return ''; } };
 let pendingEmail = '';
 $('sendCode').onclick = async () => {
   const em = $('email').value.trim(); if (!em) { $('lmsg').textContent = 'Enter your email address.'; return; }
@@ -1844,7 +1845,7 @@ $('email').addEventListener('keydown', e => { if (e.key === 'Enter') $('sendCode
 $('verify').onclick = async () => {
   const c = $('code').value.replace(/\D/g, ''); if (c.length !== 6) { $('lmsg').textContent = 'Enter the 6-digit code from the email.'; return; }
   $('verify').disabled = true; $('lmsg').textContent = 'Checking...';
-  const r = await post('/api/auth/email/verify', { email: pendingEmail, code: c, pid: legacyPid() });
+  const r = await post('/api/auth/email/verify', { email: pendingEmail, code: c, pid: legacyPid(), guest: isGuest ? token : '' });   // a guest's progress moves into the account
   $('verify').disabled = false;
   if (r.ok) loggedIn(r); else $('lmsg').textContent = r.err || 'Could not sign in.';
 };
@@ -1854,7 +1855,7 @@ $('signout').onclick = async () => { await post('/api/auth/logout', { token }); 
 $('delacct').onclick = async () => {
   if (!confirm('Delete your account and ALL of your progress (diamonds, classes, saved game)? This cannot be undone.')) return;
   if (!confirm('Really delete everything? Last chance.')) return;
-  const r = await post('/api/account/delete', { token }); if (r.ok) { try { localStorage.removeItem('tok'); } catch (e) { } logoutUI('Your account was deleted.'); } else alert(r.err || 'Could not delete the account. Try again.');
+  const r = await post('/api/account/delete', { token }); if (r.ok) { try { KV.del('tok'); } catch (e) { } logoutUI('Your account was deleted.'); } else alert(r.err || 'Could not delete the account. Try again.');
 };
 function initGoogle(clientId) {
   const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
@@ -1885,20 +1886,45 @@ function initApple(clientId) {
   document.addEventListener('AppleIDSignInOnFailure', ev => { const e = ev.detail && ev.detail.error; if (e && e !== 'popup_closed_by_user' && e !== 'user_cancelled_authorize') $('lmsg').textContent = 'Apple sign-in was cancelled or failed.'; });
 }
 // Playgama Bridge: only the portal zip loads its SDK (first in <head>). It starts at once, and Playgama is told 'game_ready' when the sign-in screen or lobby is up (its loader stays until then). Without the SDK (website, app, other portals, ad blockers) this does nothing.
-const bridgeUp = window.bridge && bridge.initialize ? Promise.race([Promise.resolve().then(() => bridge.initialize()), new Promise(r => setTimeout(r, 8000))]).catch(e => console.warn('Playgama Bridge did not start', e)) : Promise.resolve();
-function portalReady() { bridgeUp.then(() => { try { if (window.bridge && bridge.platform) bridge.platform.sendMessage('game_ready'); } catch (e) { console.warn('game_ready failed', e); } }); }
+// (the portal loader has already started Bridge and read its storage before any game script loaded; the website and the other portals have no Bridge, and all of this does nothing there)
+const BR = () => window.bridge && bridge.isInitialized ? bridge : null;
+function portalReady() { const b = BR(); if (!b) return; try { b.platform.sendMessage('game_ready'); } catch (e) { console.warn('game_ready failed', e); } }
+if (BR()) {   // sound follows the site: silent while the site pauses the game, shows an ad, or has sound off
+  const b = BR(), E = b.EVENT_NAME; let paused = false, audioOff = false; const upd = () => SFX.setHold(paused || audioOff);
+  try { audioOff = b.platform.isAudioEnabled === false; upd(); } catch (e) { }
+  try { b.platform.on(E.PAUSE_STATE_CHANGED, v => { paused = v === true; upd(); }); } catch (e) { }
+  try { b.platform.on(E.AUDIO_STATE_CHANGED, v => { audioOff = v === false; upd(); }); } catch (e) { }
+  try { if (b.platform.language) document.documentElement.lang = b.platform.language; } catch (e) { }   // (the game's text is English only)
+}
+function portalAd(then) {   // an interstitial at a natural break (game over, leaving to the menu); the site decides whether one shows. The game carries on whatever happens.
+  const b = BR(); let done = false; const go = () => { if (!done) { done = true; then(); } };
+  if (!b || !b.advertisement) return go();
+  let seen = false; const S = st => { if (st === 'loading' || st === 'opened') seen = true; if (st === 'closed' || st === 'failed') go(); };
+  try { b.advertisement.on(b.EVENT_NAME.INTERSTITIAL_STATE_CHANGED, S); b.advertisement.showInterstitial(); } catch (e) { return go(); }
+  setTimeout(() => { if (!seen) go(); }, 2500); setTimeout(go, 90000);   // no ad this time (or it never answered): carry on
+}
+async function guestIn() {   // portals: play at once as a guest. The guest's progress is kept on the server under a key only this browser has; signing in with email later keeps it.
+  const r = await post('/api/auth/guest', {});
+  if (r.ok) { loggedIn(r); return true; }
+  $('err').textContent = r.err || 'Could not reach the game server. Check your connection.'; return false;
+}
 (async function boot() {
+  if (PORTAL) { $('login').style.display = 'none'; $('loginBack').style.display = ''; document.querySelector('#login .tag').textContent = 'Optional: sign in with your email to keep your Diamonds and classes on any device. What you earned as a guest comes with you.'; }
   try { cfg = await (await fetch(BASE + '/api/config', { cache: 'no-store' })).json(); } catch (e) { cfg = {}; }
-  if (cfg.google && !window.IN_APP) initGoogle(cfg.google);   // (Google / Apple pop-ups do not work inside an app's web view: the app signs in with an emailed code)
-  if (cfg.apple && !window.IN_APP) initApple(cfg.apple);
-  if (token) { const r = await post('/api/auth/session', { token }); if (r.ok) { loggedIn(r); portalReady(); return; } token = ''; try { localStorage.removeItem('tok'); } catch (e) { } }
+  if (cfg.google && !window.IN_APP && !PORTAL) initGoogle(cfg.google);   // (Google / Apple pop-ups do not work inside an app's web view or on the game portals: there it is an emailed code)
+  if (cfg.apple && !window.IN_APP && !PORTAL) initApple(cfg.apple);
+  if (token) { const r = await post('/api/auth/session', { token }); if (r.ok) { loggedIn(r); portalReady(); return; } token = ''; try { KV.del('tok'); } catch (e) { } }
+  if (PORTAL) { await guestIn(); portalReady(); return; }
   showLogin(''); portalReady();
 })();
+$('signin').onclick = () => showLogin('');
+$('loginBack').onclick = () => { $('login').style.display = 'none'; $('lmsg').textContent = ''; };
 
-$('go').onclick = () => {
+$('go').onclick = async () => {
+  if (!token && PORTAL) { $('err').textContent = 'Connecting...'; if (!(await guestIn())) return; }
   if (!token) { showLogin('Please sign in to play.'); return; }
   SFX.init();
-  const name = $('name').value.trim() || 'Survivor'; try { localStorage.setItem('nm', name); } catch (e) { }
+  const name = $('name').value.trim() || 'Survivor'; try { KV.set('nm', name); } catch (e) { }
   $('err').textContent = 'Connecting...';
   ws = new WebSocket(WSBASE);
   const wantLoad = !!window.loadSaveFlag; window.loadSaveFlag = false;
@@ -1906,13 +1932,13 @@ $('go').onclick = () => {
   ws.onerror = () => $('err').textContent = 'Could not connect';
   ws.onclose = () => {
     if (!myId || runOver) return; $('banner').textContent = 'Connection lost - reconnecting...';
-    try { sessionStorage.setItem('rejoin', String(Date.now())); } catch (e) { }
+    try { KV.session.set('rejoin', String(Date.now())); } catch (e) { }
     const tryBack = async () => { try { const r = await fetch(BASE + '/api/config', { cache: 'no-store' }); if (r.ok) { location.reload(); return; } } catch (e) { } setTimeout(tryBack, 2000); };
     setTimeout(tryBack, 1500);
   };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.t === 'err' && m.m === 'dup') { ws.onclose = null; ws.close(); ws = null; try { sessionStorage.removeItem('rejoin'); } catch (e) { } alert('This character signed in on another tab or device, so this one was disconnected.'); location.reload(); return; }
+    if (m.t === 'err' && m.m === 'dup') { ws.onclose = null; ws.close(); ws = null; try { KV.session.del('rejoin'); } catch (e) { } alert('This character signed in on another tab or device, so this one was disconnected.'); location.reload(); return; }
     if (m.t === 'err') { if (m.m === 'auth') logoutUI('Your session expired. Please sign in again.'); else { $('err').textContent = m.m; ws.close(); ws = null; } }
     else if (m.t === 'init') {
       myId = m.id; RR = m.R; ISL = m.isl ? m.isl.slice(1) : []; roomCode = m.room; GEAR = m.gear || {}; buildWorld(m.res); if (m.prof) { PF.owned = m.prof.owned; PF.xp = m.prof.xp || PF.xp; PF.bn = m.prof.bn || 0; PF.abil = m.prof.abil || []; PF.q = m.prof.q || null; PF.h = m.prof.h === undefined ? null : m.prof.h; if (m.prof.day) QDAY = m.prof.day; setDia(m.prof.d); } gameAt = performance.now(); hintShown.clear(); window.xInit && xInit(m);
@@ -1956,7 +1982,7 @@ $('go').onclick = () => {
       if (m.b) { for (const k in BUFF) BUFF[k] = m.b[k] || 0; buffAt = performance.now(); }
       SFX.cook(); const me = ents2['p' + myId]; if (me) floatText(me.x, me.y - 10, m.msg, 0xffe082);
     } else if (m.t === 'over') {   // everyone went down: remember the result, then back to the title screen
-      runOver = true; try { sessionStorage.setItem('runres', JSON.stringify({ n: m.n, d: m.d })); sessionStorage.removeItem('rejoin'); } catch (e) { }
+      runOver = true; try { KV.session.set('runres', JSON.stringify({ n: m.n, d: m.d })); KV.session.del('rejoin'); } catch (e) { }
       showGameOver(m);
     } else if (window.v2Msg && ['quest', 'qp', 'dish', 'tgone', 'gasUsed', 'revived'].includes(m.t)) { v2Msg(m);
     } else if (window.xMsg && ['loot', 'camped', 'fish', 'fx', 'abilUsed', 'traded', 'saved', 'vendHome'].includes(m.t)) { xMsg(m);

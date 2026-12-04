@@ -26,8 +26,12 @@ module.exports = function makeAuth({ dir, config }) {
     if (typeof token !== 'string' || token.length !== 64) return null;
     const s = sessions[sha(token)]; if (!s) return null;
     if (s.x < Date.now()) { delete sessions[sha(token)]; dirty = true; return null; }
+    if (isGuest(s.e) && s.x - Date.now() < GUEST_MS - 864e5) { s.x = Date.now() + GUEST_MS; dirty = true; }   // a guest's key only lapses after a year unused (it is all they have)
     return s.e;
   }
+  // Guests (game portals): an account with no email, held only by the key in that browser. Its "email" is "guest:<random>", so everything keyed by email works unchanged.
+  const GUEST_MS = 365 * 864e5, isGuest = e => typeof e === 'string' && e.startsWith('guest:');
+  function createGuest() { const e = 'guest:' + crypto.randomBytes(9).toString('hex'), token = createSession(e); sessions[sha(token)].x = Date.now() + GUEST_MS; return { email: e, token }; }
   function deleteSessions(email) { for (const h in sessions) if (sessions[h].e === email) delete sessions[h]; dirty = true; save(); }   // sign out everywhere (used when an account is deleted)
   function logout(token) { if (typeof token === 'string' && sessions[sha(token)]) { delete sessions[sha(token)]; dirty = true; } }
 
@@ -123,5 +127,5 @@ async function verifyIdToken(prov, cred) {
 }
 const verifyGoogle = c => verifyIdToken('google', c), verifyApple = c => verifyIdToken('apple', c);
 
-  return { normEmail, createSession, sessionEmail, logout, deleteSessions, startEmail, verifyEmail, verifyGoogle, verifyApple, save, allow };
+  return { normEmail, createSession, sessionEmail, createGuest, isGuest, logout, deleteSessions, startEmail, verifyEmail, verifyGoogle, verifyApple, save, allow };
 };

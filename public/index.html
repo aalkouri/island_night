@@ -135,7 +135,8 @@ body.boatPlace #hit,body.boatPlace #wpnBtn,body.boatPlace #abil,body.boatPlace #
   <button id="loadBtn" style="display:none;font-size:13px;padding:8px 16px;border-radius:10px;border:2px solid #ffd000;background:#274a6d;color:#fff;font-weight:700"></button>
   <button id="questBtn"></button>
   <div id="err"></div>
-  <div class="who">Signed in as <span id="who"></span> · <span class="link" id="signout">Sign out</span> · <span class="link" id="delacct">Delete account</span></div>
+  <div class="who" id="acctWho">Signed in as <span id="who"></span> · <span class="link" id="signout">Sign out</span> · <span class="link" id="delacct">Delete account</span></div>
+  <div class="who" id="guestWho" style="display:none">Playing as a guest · <span class="link" id="signin">Keep progress with email (optional)</span></div>
  </div>
   <div id="credit">Game by Amelia Alkouri</div>
 </div>
@@ -163,10 +164,12 @@ body.boatPlace #hit,body.boatPlace #wpnBtn,body.boatPlace #abil,body.boatPlace #
   </div>
   <div id="lmsg" style="color:#ff8a80;min-height:18px;text-align:center;font-size:13px"></div>
   <div class="sub">We only use your email to sign you in and save your progress.</div>
+  <div class="link" id="loginBack" style="display:none">Back to the game</div>
  </div>
   <div id="credit2" style="position:absolute;bottom:max(14px,env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:13px;letter-spacing:.04em;opacity:.65">Game by Amelia Alkouri</div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/pixi.js@7.4.2/dist/pixi.min.js"></script>
+<script src="store.js"></script>
 <script src="classes.js"></script>
 <script src="recipes.js"></script>
 <script src="quests.js"></script>

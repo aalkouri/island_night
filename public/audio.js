@@ -2,21 +2,23 @@
 // Procedural audio (Web Audio) - no asset files. SFX.init() must be called from a user gesture.
 const SFX = (() => {
   let SFX_vis = 0, ctx = null, master = null, nbuf = null, muted = false, vol = .8, amb = null;
-  try { muted = localStorage.getItem('mute') === '1'; } catch (e) { }
+  try { muted = KV.get('mute') === '1'; } catch (e) { }
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + Math.random() * (b - a);
 
   function init() {
     if (ctx) { resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try { ctx = new AC(); } catch (e) { return; }
-    master = ctx.createGain(); master.gain.value = muted ? 0 : vol;
+    master = ctx.createGain(); master.gain.value = muted || hold ? 0 : vol;
     const comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(ctx.destination);
     nbuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     buildAmbient(); resume(); ctx.onstatechange = () => { if (ctx && ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => { }); };
     if (!SFX_vis) { SFX_vis = 1; document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else resume(); }); }
   }
   function resume() { if (ctx && ctx.state !== 'running') ctx.resume().catch(() => { }); }
-  function setMuted(m) { muted = m; try { localStorage.setItem('mute', m ? '1' : '0'); } catch (e) { } if (master) master.gain.setTargetAtTime(m ? 0 : vol, ctx.currentTime, .05); }
+  let hold = false;   // silenced for a while by the portal (game paused, ad showing, sound off on the site) without touching the player's own mute
+  function setMuted(m) { muted = m; try { KV.set('mute', m ? '1' : '0'); } catch (e) { } if (master) master.gain.setTargetAtTime(m || hold ? 0 : vol, ctx.currentTime, .05); }
+  function setHold(h) { hold = !!h; if (master) master.gain.setTargetAtTime(muted || hold ? 0 : vol, ctx.currentTime, .05); }
   const isMuted = () => muted;
 
   // spatial helper: returns output node (gain+pan) connected to master
@@ -149,5 +151,5 @@ const SFX = (() => {
     if (ctx.state !== 'running') { ctx.resume().catch(() => { }); lastT = -1; return; }
     if (ctx.currentTime === lastT) { if (++stall >= 3) { stall = 0; rebuild(); } } else stall = 0; lastT = ctx.currentTime;
   }, 1500);
-  return { init, resume, setMuted, isMuted, update, fire, ...fx, ready: () => !!ctx };
+  return { init, resume, setMuted, setHold, isMuted, update, fire, ...fx, ready: () => !!ctx };
 })();
