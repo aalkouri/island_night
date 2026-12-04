@@ -102,7 +102,7 @@ const SFX = (() => {
   }
   function lfo(freq, depth, target) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = freq; g.gain.value = depth; o.connect(g); g.connect(target); o.start(); return o; }
   function buildAmbient() {
-    const waves = loopNoise('lowpass', 520, .5); lfo(.11, 220, waves.fl.frequency); const wg = ctx.createGain(); lfo(.13, .35, waves.g.gain);
+    const waves = loopNoise('lowpass', 520, .5); lfo(.11, 220, waves.fl.frequency); const wg = ctx.createGain(); wg.gain.value = 1; waves.fl.disconnect(); waves.fl.connect(wg); wg.connect(waves.g); lfo(.13, .35, wg.gain);   // the swell rides on its own gain (1 ± .35) before the sea's loudness (waves.g): added straight onto waves.g it kept the surf going at ±.35 even with no sea in sight
     const wind = loopNoise('bandpass', 420, 1.2); lfo(.07, 160, wind.fl.frequency);
     // crickets: high sine gated by fast square-ish LFO
     const cr = ctx.createOscillator(); cr.frequency.value = 4300; const cg = ctx.createGain(); cg.gain.value = 0; const gate = ctx.createGain(); gate.gain.value = 0;
@@ -115,7 +115,7 @@ const SFX = (() => {
   // st: {night:0..1, shore:0..1, fire:0..1 (proximity), alive:bool, moving:bool}
   function update(st) {
     if (!ctx || !amb) return; const t = ctx.currentTime, k = .4;
-    amb.waves.gain.setTargetAtTime(.003 + .15 * st.shore, t, k);   // st.shore = how much of the screen is ocean (0 = none visible)
+    amb.waves.gain.setTargetAtTime(.15 * st.shore, t, k);   // st.shore = how much of the screen is ocean (0 = none visible: no surf at all)
     amb.wind.gain.setTargetAtTime(.01 + .07 * st.night, t, k);
     amb.crick.gain.setTargetAtTime(.012 * st.night * (1 - .8 * st.fire), t, k);
     amb.day.gain.setTargetAtTime(.04 * (1 - st.night), t, 1.2);
