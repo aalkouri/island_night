@@ -424,6 +424,20 @@ extension Crafting on World {
     return (x, y);
   }
 
+  /// Moves something by (dx, dy) in steps of at most 8px, pushed out of walls after each one, so a big knock-back cannot jump through a thin cabin wall.
+  (double, double) _shove(double x, double y, double dx, double dy, double rad) {
+    final n = math.max(1, (hypot(dx, dy) / 8).ceil());
+    for (var k = 0; k < n; k++) {
+      x += dx / n;
+      y += dy / n;
+      if (rad < 0) continue;
+      final o = _outOfStructs(x, y, rad);
+      x = o.$1;
+      y = o.$2;
+    }
+    return (x, y);
+  }
+
   // ---- how enemies deal with walls ----
   static const _cell = 20.0, _half = 30, _n = 61;
 

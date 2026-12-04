@@ -103,7 +103,7 @@ void main() {
     g.me.facing = 0;
     g.pressHit(false);
     await shot('built', 170, 0, 20);
-    expect(tester.getSize(find.widgetWithText(Btn, 'Rotate')), tester.getSize(find.widgetWithText(Btn, 'Done')));
+    expect(tester.getSize(find.widgetWithText(Btn, 'Rotate')), tester.getSize(find.widgetWithText(Btn, 'Cancel')));
     await tester.tap(find.text('Rotate'));
     expect(g.rot, 1);
     final before = g.world.structs.length;

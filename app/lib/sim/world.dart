@@ -555,8 +555,14 @@ class World {
     } else if (p.kt < _stun) {
       p.kt += dt;
       final u = 1 - math.min(1, p.kt / _stun), v = _knock / _stun * u * u;
-      p.x += p.kx * v * dt;
-      p.y += p.ky * v * dt; // knocked back: no steering until it wears off
+      if (p.remote) {
+        p.x += p.kx * v * dt;
+        p.y += p.ky * v * dt;
+      } else {
+        final o = _shove(p.x, p.y, p.kx * v * dt, p.ky * v * dt, 14); // knocked back: no steering until it wears off, and never through a wall
+        p.x = o.$1;
+        p.y = o.$2;
+      }
     } else {
       p.x += dx * spd * dt;
       p.y += dy * spd * dt;

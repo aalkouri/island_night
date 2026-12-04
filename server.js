@@ -186,6 +186,7 @@ function solidPt(st, x, y) {
   return [st.x + ux * t, st.y + uy * t, 12];
 }
 function farSolid(st, x, y) { const e = (st.len || (st.k === 'gate' ? GATE_HALF : 0)) + st.r + 100; return Math.abs(x - st.x) > e || Math.abs(y - st.y) > e; }   // cheap box test: a creature that far from a structure cannot touch it, so skip the expensive nearest-point maths
+function shove(structs, e, dx, dy, r) { const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8)); for (let k = 0; k < n; k++) { e.x += dx / n; e.y += dy / n; if (r < 0) continue; for (const st of structs) { if (st.k === 'trap' || st.k === 'spike' || (st.k === 'gate' && st.open) || farSolid(st, e.x, e.y)) continue; const [qx, qy, qr] = solidPt(st, e.x, e.y), sd = Math.hypot(e.x - qx, e.y - qy), mn = qr + r; if (sd < mn && sd > 0.01) { e.x = qx + (e.x - qx) / sd * mn; e.y = qy + (e.y - qy) / sd * mn; } } } }   // a big knock-back moves in 8px steps, pushed out of walls after each one, so it cannot jump through a thin cabin wall
 const STRUCT = { bench: { r: RC.RADIUS.bench }, chest: { r: RC.RADIUS.chest }, pot: { r: RC.RADIUS.pot }, smelter: { r: RC.RADIUS.smelter }, wall: { r: RC.RADIUS.wall, hp: 150 }, gate: { r: RC.RADIUS.gate, hp: 50 }, spike: { r: RC.RADIUS.spike, hp: 120 },   // gates are much weaker than walls
    trap: { r: RC.RADIUS.trap } };
 const BAG_MAX = 99, BAG_KEYS = ['wood', 'stone', 'food', 'scrap', 'meat', 'gold', 'pelt', 'apelt', 'ammoP', 'ammoR'];   // no item stack in a bag goes past 99
@@ -1546,7 +1547,7 @@ class Room {
         if (p.tired && p.sta >= STA.resume * (p.smax || STA.max) / STA.max) p.tired = 0;
       }
       let flying = false;
-      if (p.kb) { p.kb.t += dt; const u = p.kb.t / CHARGER.stunSec; if (u >= 1) p.kb = null; else { const v = p.kb.v0 * (1 - u) * (1 - u); p.x += p.kb.dx * v * dt; p.y += p.kb.dy * v * dt; flying = true; } }   // knocked back: no steering until it wears off
+      if (p.kb) { p.kb.t += dt; const u = p.kb.t / CHARGER.stunSec; if (u >= 1) p.kb = null; else { const v = p.kb.v0 * (1 - u) * (1 - u); shove(this.struct, p, p.kb.dx * v * dt, p.kb.dy * v * dt, 14); flying = true; } }   // knocked back: no steering until it wears off
       if (!flying) { p.x += dx * spd * dt; p.y += dy * spd * dt; } if (m > 0.1) p.fa = Math.atan2(dy, dx);
       if (i.am) p.fa = i.aim;   // aiming (mouse cursor / aim stick): you face where you aim, whichever way you walk
       for (const st of this.struct) { if (st.k === 'trap' || st.k === 'spike' || (st.k === 'gate' && st.open) || farSolid(st, p.x, p.y)) continue; const [qx, qy, qr] = solidPt(st, p.x, p.y), sd = Math.hypot(p.x - qx, p.y - qy), mn = qr + 14; if (sd < mn && sd > 0.01) { p.x = qx + (p.x - qx) / sd * mn; p.y = qy + (p.y - qy) / sd * mn; } }
@@ -1621,7 +1622,7 @@ class Room {
         else if (best) {
           let mul = (B.rage > 0 || B.power > 0 ? 2 : 1) * (B.flurry > 0 ? 1.5 : 1); if (B.crit3 > 0) { mul *= 3; B.crit3 = 0; }
           best.hp -= (c.dmg + (p.gear.spear ? 6 : 0) + (p.gear.sword ? 8 : 0) + (B.dmg > 0 ? 5 : 0)) * (Math.random() < c.crit ? 2 : 1) * mul;
-          const kd = Math.max(1, dist(p, best)); const kr = best.k === 2 ? 0.2 : best.big === 2 ? 0.05 : best.heavy ? 0.12 : 1; best.x += (best.x - p.x) / kd * c.knock * kr; best.y += (best.y - p.y) / kd * c.knock * kr;
+          const kd = Math.max(1, dist(p, best)); const kr = best.k === 2 ? 0.2 : best.big === 2 ? 0.05 : best.heavy ? 0.12 : 1; shove(this.struct, best, (best.x - p.x) / kd * c.knock * kr, (best.y - p.y) / kd * c.knock * kr, best.air ? -1 : best.rad || 12);
           if (best.wolf) { best.st = 1; best.tg = p.id; }   // a hit wolf turns on you
           if (best.hp <= 0) this.tally(p, best);
           if (best.hp <= 0 && p.prof) { p.prof.k++; dirty = true; if (p.prof.k % 10 === 0) award(p, 1, 'kills'); }

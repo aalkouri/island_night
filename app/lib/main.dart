@@ -551,7 +551,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           const SizedBox(height: 6),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             if (h.placing?.turns ?? false) ...[SizedBox(width: 120, child: Btn('Rotate', g.rotate)), const SizedBox(width: 10)],
-            SizedBox(width: 120, child: Btn('Done', g.stopPlacing, red: true)),
+            SizedBox(width: 120, child: Btn('Cancel', g.stopPlacing, red: true)),
           ]),
         ]),
       );

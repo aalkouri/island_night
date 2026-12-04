@@ -781,8 +781,9 @@ extension Creatures on World {
       best.hp -= (c.dmg + (spear ? 6 : 0) + (p.gear.contains('sword') ? 8 : 0)) * (_rnd.nextDouble() < c.crit ? 2 : 1) * mul;
       final d = math.max(1.0, bd);
       final k = c.knock * (best.kind == MobKind.mammoth ? .05 : best.kind.heavy ? .12 : 1);
-      best.x += (best.x - p.x) / d * k;
-      best.y += (best.y - p.y) / d * k;
+      final o = _shove(best.x, best.y, (best.x - p.x) / d * k, (best.y - p.y) / d * k, best.air ? -1 : best.rad); // in small steps, so it cannot be knocked through a cabin wall
+      best.x = o.$1;
+      best.y = o.$2;
       if (best.kind.beast) {
         best.state = 1;
         best.target = p.id;
