@@ -41,6 +41,7 @@
   // the camp (safe ring + build area) grows a little with every fire level
   const FIRE_MAX = 20;   // the fire can be levelled up to 20 (it used to stop at 5)
   const camp = lvl => lvl <= 5 ? 140 + lvl * 40 : 340 + (lvl - 5) * 12;   // safe ring / build area: +40 per level up to 5, then +12 per level (520 at level 20)
+  const fireUp = lvl => lvl >= 10 ? ['gold', lvl - 8] : ['stone', 10 * lvl];   // levelling the fire up: rocks (10 per level) until level 10, then gold (2 at level 10, one more each level)
   const fuelMax = lvl => lvl <= 5 ? 150 + (lvl - 1) * 75 : 450 + (lvl - 5) * 40;
   const SMELT = { cost: 5, time: 10, queue: 5 };   // rocks per scrap, seconds per scrap, jobs a smelter can hold
   const FIRE_R = 46;   // footprint of the fire pit (flames + stone ring)
@@ -103,5 +104,5 @@
       { id: 'galleon', n: 'Galleon', e: '🛳️', cost: { scrap: 20, gold: 6 }, item: 'galleon', d: 'Speed 320, 4 riders, +4 item slots while aboard. Goes into a slot; use it at the shore.' }] },
     5: { n: 'Ability Unlocker', e: '🔮', d: 'Unlocks the hidden ability of the character you are playing for this game, for the right resources.', offers: [] },
   };
-  return { shapeK, SHAPE_MAX, edgeR, edgeRat, inIsland, BOATS, ARMOR, armorOf, GUNS, TRADERS, biomeAt, FIRE_MAX, fuelMax, LIST, BY, FOOD, FOOD_BY, ITEM_BY, camp, SMELT, RADIUS, FIRE_R, fireClear, STATION_GAP: 120, WALL_GAP: 80, FOREST_CUT, homeDir, forestEdge, inForestPart, SNOW_A, snowIn, snowHalf, inSnow };
+  return { shapeK, SHAPE_MAX, edgeR, edgeRat, inIsland, BOATS, ARMOR, armorOf, GUNS, TRADERS, biomeAt, FIRE_MAX, fireUp, fuelMax, LIST, BY, FOOD, FOOD_BY, ITEM_BY, camp, SMELT, RADIUS, FIRE_R, fireClear, STATION_GAP: 120, WALL_GAP: 80, FOREST_CUT, homeDir, forestEdge, inForestPart, SNOW_A, snowIn, snowHalf, inSnow };
 });

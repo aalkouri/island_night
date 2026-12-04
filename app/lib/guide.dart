@@ -20,7 +20,7 @@ enum Hint {
   fire('🔥', 'Feed the fire', [
     ('🪵', 'Stand at the campfire and press ACT to burn your wood. The 🔥 at the top shows how much is left.'),
     ('⚠️', 'If it goes out at night, nothing keeps the aliens away.'),
-    ('🪨', 'When it is full, ACT uses rocks to level it up: a wider circle that holds more wood.'),
+    ('🪨', 'When it is full, ACT uses rocks to level it up (gold from level 10): a wider circle that holds more wood.'),
   ]),
   bench('🛠️', 'Build a Crafting Bench', [
     ('✅', 'You have enough for one: 10 wood and 5 rocks.'),

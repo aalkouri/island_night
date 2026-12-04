@@ -1633,7 +1633,7 @@ app.ticker.add(() => {
     if (near) {
       const feed = (GC.BY[me.d[2]] || GC.BY.forester).feed || 1, need = f[1] - f[0], lines = [];
       if (need > 15 * feed * .5) lines.push('🪵 ×' + Math.ceil(need / (15 * feed)) + ' to refuel');
-      lines.push(f[2] < RC.FIRE_MAX ? '⬆ Level ' + (f[2] + 1) + ': 🪨 ×' + 10 * f[2] : 'Fire is max level');
+      lines.push(f[2] < RC.FIRE_MAX ? '⬆ Level ' + (f[2] + 1) + ': ' + (RC.fireUp(f[2])[0] === 'gold' ? '🪙' : '🪨') + ' ×' + RC.fireUp(f[2])[1] : 'Fire is max level');
       const t = lines.join('\n'); if (fireTip.text !== t) fireTip.text = t;
     }
   }

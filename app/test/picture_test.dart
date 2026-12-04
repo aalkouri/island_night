@@ -11,6 +11,7 @@ import 'package:islandnight/game/map_view.dart';
 import 'package:islandnight/main.dart';
 import 'package:islandnight/picker.dart';
 import 'package:islandnight/profile.dart';
+import 'package:islandnight/quests.dart';
 import 'package:islandnight/sim/shapes.dart';
 import 'package:islandnight/sim/world.dart';
 import 'package:islandnight/ui.dart';
@@ -543,8 +544,6 @@ void main() {
     expect([q.name, q.shownName], ['Amy 3 the Br', 'Amy 3 the Br']);
     await tester.pumpWidget(WidgetsApp(color: const Color(0xff000000), builder: (_, _) => RepaintBoundary(key: key, child: LobbyPage(profile: q, onPlay: (_) => plays++, onContinue: () => goes++))));
     await snap('picker_saved');
-    await tester.tap(find.text('Got it')); // today's quests
-    await tester.pump();
     await tester.tap(find.textContaining('Continue:'));
     expect(goes, 1);
     await tester.ensureVisible(find.text('NEW GAME'));
@@ -672,9 +671,12 @@ void main() {
     await tester.tap(find.text('SINGLE PLAYER')); // no account needed
     await tester.pump();
     expect([find.byType(LobbyPage).evaluate().length, p.signedIn, p.gems], [1, false, 70]);
-    expect(find.text('Got it'), findsOneWidget); // the quests pop up, once a day
+    expect(find.text('Got it'), findsNothing); // the quests no longer pop up by themselves: the box shows them
+    await tester.tap(find.byType(QuestBox));
+    await tester.pump();
     await snap('quests');
     await tester.tap(find.text('Got it'));
+    await tester.pump();
     await snap('lobby_guest');
     await tester.tap(find.text('‹ Back'));
     await tester.pump();
@@ -717,8 +719,6 @@ void main() {
     }
     expect([p.signedIn, p.gems, p.owns(classById('miner')), stored!['gems']], [true, 70, true, 70]); // the guest's progress came along
     expect([find.byType(LobbyPage).evaluate().length, find.text('Multiplayer').evaluate().length], [1, 1]); // straight to your character
-    await tester.tap(find.text('Got it'));
-    await tester.pump();
     await tester.tap(find.text('‹ Back'));
     await tester.pump();
     await tester.tap(find.text('MULTIPLAYER')); // already signed in: not asked again

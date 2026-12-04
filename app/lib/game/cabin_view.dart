@@ -482,7 +482,7 @@ extension _CabinPictures on IslandGame {
     final f = world.fireNear(me.x, me.y, 80);
     if (f == null) return;
     final per = 15 * me.cls.feed, need = fuelMax(f.lvl) - f.fuel;
-    final s = [if (need > per * .5) '🪵 ×${(need / per).ceil()} to refuel', f.lvl < fireMax ? '⬆ Level ${f.lvl + 1}: 🪨 ×${10 * f.lvl}' : 'Fire is at its highest level'].join('\n');
+    final s = [if (need > per * .5) '🪵 ×${(need / per).ceil()} to refuel', f.lvl < fireMax ? '⬆ Level ${f.lvl + 1}: ${fireUp(f.lvl).$1.emoji} ×${fireUp(f.lvl).$2}' : 'Fire is at its highest level'].join('\n');
     final p = _label(s, 14);
     p.paint(c, Offset(f.x - p.width / 2, f.y - 78 - p.height));
   }

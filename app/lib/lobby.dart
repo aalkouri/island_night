@@ -394,7 +394,7 @@ class _LobbyPageState extends State<LobbyPage> {
   bool _busy = false;
   late String _shown = widget.profile.name;
   bool _picking = false, _sure = false, _deleting = false;
-  late bool _quests = widget.profile.newQuests(); // they pop up once a day
+  bool _quests = false; // only when you tap the quest box on the left: no pop-up when the game starts
   String _err = '';
   Profile get p => widget.profile;
   ClassDef get _c => p.owns(classById(p.last)) ? classById(p.last) : classes.first;

@@ -1572,10 +1572,10 @@ class Room {
           let stn = null, sd = 1e9; for (const st of this.struct) { if (st.k !== 'bench' && st.k !== 'chest' && st.k !== 'pot' && st.k !== 'smelter') continue; const dd = Math.hypot(p.x - st.x, p.y - st.y); if (dd < st.r + REACH && dd < sd) { sd = dd; stn = st; } }   // the nearest station in reach
           if (stn && FF && Math.hypot(p.x - FF.x, p.y - FF.y) < sd) stn = null;   // the fire is closer than the station: ACT feeds the fire
           if (stn) { if (actEdge) { p.actcd = 0.4; send(p.ws, { t: 'open', what: stn.k, id: stn.id }); } }   // every station opens its menu; the smelter only starts when you put rocks in
-          else if (FF) {   // the main fire or any campfire: wood refuels it, stone levels it up
+          else if (FF) {   // the main fire or any campfire: wood refuels it, stone (gold from level 10) levels it up
             const ff = FF.f, mxF = RC.fuelMax(ff.lvl), per = 15 * c.feed, need = mxF - ff.fuel;
             if (p.wood > 0 && need > per * 0.5) { const n = Math.min(p.wood, 5, Math.ceil(need / per)); ff.fuel = Math.min(mxF, ff.fuel + n * per); p.wood -= n; p.actcd = 0.3; }   // only as much wood as the gauge needs, and at most 5 per press
-            else if (ff.lvl < RC.FIRE_MAX && p.stone >= 10 * ff.lvl) { p.stone -= 10 * ff.lvl; ff.lvl++; p.actcd = 0.5; }                                                          // gauge full: level the fire up with stone
+            else if (ff.lvl < RC.FIRE_MAX && p[RC.fireUp(ff.lvl)[0]] >= RC.fireUp(ff.lvl)[1]) { const [uk, un] = RC.fireUp(ff.lvl); p[uk] -= un; ff.lvl++; p.actcd = 0.5; }                                                          // gauge full: level the fire up with stone
           } else {
             let best = null, bd = 55;
             for (const r of this.res) if (r.hp > 0) { const dd = dist(p, r); if (dd < bd) { bd = dd; best = r; } }

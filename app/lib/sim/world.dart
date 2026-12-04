@@ -18,6 +18,9 @@ part 'villages.dart';
 
 const double daySec = 90, duskSec = 30, nightSec = 60, cycleSec = daySec + duskSec + nightSec;
 const int bagMax = 99, fireMax = 20, dropMax = 160;
+
+/// What levelling a fire up from [lvl] costs: rocks (10 per level) until level 10, then gold (2 at level 10, one more each level).
+(DropKind, int) fireUp(int lvl) => lvl >= 10 ? (DropKind.gold, lvl - 8) : (DropKind.stone, 10 * lvl);
 const double reviveSec = 10;
 const double goldChance = 0.01;
 
@@ -699,7 +702,8 @@ class World {
     }
     final f = aimed != null ? null : fireNear(p.x, p.y);
     if (f != null) {
-      final per = 15 * p.cls.feed, max = fuelMax(f.lvl), need = max - f.fuel, wood = p.bag[DropKind.wood]!, stone = p.bag[DropKind.stone]!;
+      final per = 15 * p.cls.feed, max = fuelMax(f.lvl), need = max - f.fuel, wood = p.bag[DropKind.wood]!;
+      final (uk, un) = fireUp(f.lvl); // rocks, or gold from level 10
       if (wood > 0 && need > per * 0.5) {
         final n = math.min(math.min(wood, 5), (need / per).ceil()); // only what the gauge needs, at most 5 per press
         f.fuel = math.min(max, f.fuel + n * per);
@@ -707,8 +711,8 @@ class World {
         p.actWait = 0.3;
         events.add(FeedEv(f, false));
         events.add(DidEv(p.id, 'feed'));
-      } else if (f.lvl < fireMax && stone >= 10 * f.lvl) {
-        p.bag[DropKind.stone] = stone - 10 * f.lvl;
+      } else if (f.lvl < fireMax && p.bag[uk]! >= un) {
+        p.bag[uk] = p.bag[uk]! - un;
         f.lvl++;
         p.actWait = 0.5;
         events.add(FeedEv(f, true));
