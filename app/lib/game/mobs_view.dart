@@ -16,8 +16,8 @@ class _Look {
 const _looks = {
   MobKind.alien: _Look('alien', 32, 6, _Gait.float, bar: 26, front: [(.11, .54)], side: [(-.24, .54)], glow: .07),
   MobKind.spitter: _Look('spitter', 42, 7, _Gait.squish, front: [(-.12, .38), (.13, .38)], side: [(-.33, .56)], glow: .05),
-  MobKind.brute: _Look('brute', 72, 12, _Gait.stomp, normal: 70, shadow: 1.8, bar: 50, front: [(.07, .8), (.17, .8)], side: [(-.17, .82)], glow: .05),
-  MobKind.charger: _Look('charger', 92, 18, _Gait.trot, normal: 160, shadow: 2.6),
+  MobKind.brute: _Look('brute', 72, 12, _Gait.stomp, normal: 70, shadow: 1.8, bar: 50, front: [(-.073, .66), (.073, .66)], side: [(-.186, .647), (-.202, .728)], glow: .04), // the green three-eyed alien bruiser
+  MobKind.charger: _Look('charger', 92, 18, _Gait.trot, normal: 160, shadow: 2.6, front: [(0, .503)], side: [(-.349, .524)], glow: .08), // the boss: a teal one-eyed alien beast
   MobKind.villager: _Look('villager', 44, 10, _Gait.walk, shadow: .8, bar: 34),
   MobKind.archer: _Look('villager', 44, 10, _Gait.walk, shadow: .8, bar: 34),
   MobKind.mage: _Look('mage', 46, 10, _Gait.walk, shadow: .8, bar: 34),

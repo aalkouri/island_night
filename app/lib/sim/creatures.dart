@@ -3,7 +3,7 @@
 part of 'world.dart';
 
 enum MobKind {
-  alien('Aliens', '👾', 3), spitter('Spitters', '🤢', 6), brute('Brutes', '👹', 10), charger('Chargers', '🐕', 12),
+  alien('Aliens', '👾', 3), spitter('Spitters', '🤢', 6), brute('Brutes', '👽', 10), charger('Chargers', '🛸', 12),
   villager('Villagers', '🗡️', 5), archer('Villager archers', '🏹', 5), mage('Cult mages', '🔥', 12), zealot('Zealots', '🛡️', 22),
   wolf('Wolves', '🐺', 4), boar('Boars', '🐗', 6), rabbit('Rabbits', '🐇', 1), penguin('Penguins', '🐧', 1),
   alpha('Alpha wolves', '🐺', 14), bear('Bears', '🐻', 40), mammoth('Mammoths', '🦣', 80), golem('Lava golems', '🗿', 25), imp('Lava imps', '😈', 5), vulture('Vultures', '🦅', 8),

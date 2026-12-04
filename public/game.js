@@ -1729,7 +1729,7 @@ function chosen() {
   $('cName').textContent = c.n + ' · Lv ' + GC.lvlOf(PF.xp[c.id]);
 }
 // ---------- game-over screen: what you killed, how the gems add up, and they fly into your gem pool ----------
-const KILLN = { alien: ['👾', 'Aliens'], brute: ['👹', 'Brutes'], villager: ['🏹', 'Villagers'], mage: ['🔥', 'Cult mages'], zealot: ['🛡️', 'Zealots'], spitter: ['🤢', 'Spitters'], wolf: ['🐺', 'Wolves'], alpha: ['🐺', 'Alpha wolves'], bear: ['🐻', 'Bears'], mammoth: ['🦣', 'Mammoths'], boar: ['🐗', 'Boars'], golem: ['🪨', 'Magma golems'], imp: ['👺', 'Fire imps'], vulture: ['🦅', 'Vultures'], rabbit: ['🐇', 'Rabbits'], scorpion: ['🦂', 'Scorpions'], penguin: ['🐧', 'Penguins'], sal: ['🦎', 'Lava salamanders'] };
+const KILLN = { alien: ['👾', 'Aliens'], brute: ['👽', 'Brutes'], villager: ['🏹', 'Villagers'], mage: ['🔥', 'Cult mages'], zealot: ['🛡️', 'Zealots'], spitter: ['🤢', 'Spitters'], wolf: ['🐺', 'Wolves'], alpha: ['🐺', 'Alpha wolves'], bear: ['🐻', 'Bears'], mammoth: ['🦣', 'Mammoths'], boar: ['🐗', 'Boars'], golem: ['🪨', 'Magma golems'], imp: ['👺', 'Fire imps'], vulture: ['🦅', 'Vultures'], rabbit: ['🐇', 'Rabbits'], scorpion: ['🦂', 'Scorpions'], penguin: ['🐧', 'Penguins'], sal: ['🦎', 'Lava salamanders'] };
 async function showGameOver(m) {
   const sleepMs = ms => new Promise(r => setTimeout(r, skip ? Math.min(ms, 30) : ms)); let skip = false;
   const countTo = (el, to, ms, fmt, sound) => new Promise(res => { const t0 = performance.now(); let last = -1; const step = now => { const u = skip ? 1 : Math.min(1, (now - t0) / ms), v = Math.round(to * (u * (2 - u))); if (v !== last) { last = v; el.textContent = fmt(v); if (sound && v > 0 && v <= to) SFX.coin(); } if (u < 1) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); });
