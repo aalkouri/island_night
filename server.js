@@ -143,7 +143,7 @@ async function api(q, s, u) {
 const srv = http.createServer((q, s) => {
   const u = new URL(q.url, 'http://x');
   if (u.pathname.startsWith('/api/')) {
-    const og = q.headers.origin; if (og && /^(https?:\/\/localhost(:\d+)?|capacitor:\/\/localhost|ionic:\/\/localhost)$/.test(og)) { s.setHeader('Access-Control-Allow-Origin', og); s.setHeader('Vary', 'Origin'); s.setHeader('Access-Control-Allow-Headers', 'Content-Type'); s.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS'); }   // the Android / iPhone app's web view runs from localhost
+    const og = q.headers.origin; if (og && /^(https?:\/\/localhost(:\d+)?|capacitor:\/\/localhost|ionic:\/\/localhost|https:\/\/([a-z0-9-]+\.)*(itch\.zone|itch\.io|gamejolt\.com|gamejolt\.net|newgrounds\.com|playgama\.com|crazygames\.com|kongregate\.com|gamedistribution\.com|poki\.com))$/.test(og)) { s.setHeader('Access-Control-Allow-Origin', og); s.setHeader('Vary', 'Origin'); s.setHeader('Access-Control-Allow-Headers', 'Content-Type'); s.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS'); }   // the Android / iPhone app's web view runs from localhost; the game portals host a static copy of public/ that calls back here
     if (q.method === 'OPTIONS') { s.writeHead(204); return s.end(); }
     api(q, s, u).catch(e => { console.error('api error', e); if (!s.headersSent) json(s, 500, { ok: false, err: 'Server error.' }); }); return; }
   let f = u.pathname;
