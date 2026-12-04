@@ -557,6 +557,7 @@ if (window.visualViewport) visualViewport.addEventListener('resize', refit);
 if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', refit);
 fit();
 $('zoomIn').addEventListener('click', () => setZoom(UZ * 1.15)); $('zoomOut').addEventListener('click', () => setZoom(UZ / 1.15));
+app.view.addEventListener('wheel', e => { e.preventDefault(); setZoom(UZ * Math.pow(1.0015, -Math.max(-300, Math.min(300, e.deltaMode ? e.deltaY * 40 : e.deltaY)))); }, { passive: false });   // scroll wheel / trackpad: up zooms in, down zooms out (same limits as the + / - buttons)
 
 // ---------- world building (after server init) ----------
 let resNodes = [], built = false, fireStones = null;
