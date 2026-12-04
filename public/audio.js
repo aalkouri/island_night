@@ -129,12 +129,25 @@ const SFX = (() => {
   }
   // watchdog: bring the audio back if the browser suspended it, or rebuild it if its clock stopped
   let lastT = -1, stall = 0;
-  function rebuild() { try { if (ctx) ctx.close(); } catch (e) { } ctx = null; master = null; amb = null; voices = []; init(); }
+  function rebuild() { try { if (ctx) ctx.close(); } catch (e) { } ctx = null; master = null; amb = null; voices = []; fireL = null; init(); }
+  // the recorded campfire (sound/fire.ogg) as a loop in this audio graph: fire(v) sets its loudness (0..1); false = not available, use <audio>
+  let fireL = null, fireBuf = null, fireBad = false;
+  function fire(v) {
+    if (fireBad || !ctx) return false;
+    if (!fireL) {
+      const L = fireL = { g: null };
+      const start = buf => { if (fireL !== L || !ctx) return; fireBuf = buf; const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; const g = ctx.createGain(); g.gain.value = 0; s.connect(g); g.connect(master); s.start(); L.g = g; };
+      if (fireBuf) start(fireBuf);
+      else fetch('sound/fire.ogg').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))).then(start).catch(() => { fireBad = true; });
+    }
+    if (fireL.g) fireL.g.gain.setTargetAtTime(Math.max(0, Math.min(1.25, v * 1.25)), ctx.currentTime, .2);   // (x1.25: the master volume is .8, the <audio> element was not under it)
+    return true;
+  }
   setInterval(() => {
     if (!ctx || document.hidden) return;
     if (ctx.state === 'closed') { rebuild(); return; }
     if (ctx.state !== 'running') { ctx.resume().catch(() => { }); lastT = -1; return; }
     if (ctx.currentTime === lastT) { if (++stall >= 3) { stall = 0; rebuild(); } } else stall = 0; lastT = ctx.currentTime;
   }, 1500);
-  return { init, resume, setMuted, isMuted, update, ...fx, ready: () => !!ctx };
+  return { init, resume, setMuted, isMuted, update, fire, ...fx, ready: () => !!ctx };
 })();

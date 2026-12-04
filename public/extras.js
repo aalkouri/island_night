@@ -45,7 +45,7 @@ const T_TRADER = {}; for (const k in TRADER_LOOK) T_TRADER[k] = PIXI.Texture.fro
 // ---------- state ----------
 let LOOT = [], trE = {}, cullList = [], lootE = {}, campE = {}, bulletE = {}, zoneE = {}, turretE = {};
 const BSPEED = { 1: 700, 2: 800, 3: 1000 };
-const COSTI = { wood: '🪵', stone: '🪨', food: '🍓', scrap: '🔩', pelt: '🐺', apelt: '🐾', meat: '🍖', gold: '🪙' }, COSTX = { wood: 7, stone: 8, food: 9, scrap: 15, meat: 21, gold: 22, pelt: 23, apelt: 26 };
+const COSTI = { wood: '🪵', stone: '🪨', food: '🍓', scrap: '🔩', pelt: '🐺', apelt: '🐾', meat: '🍖', gold: '🪙', foot: '🐇' }, COSTX = { wood: 7, stone: 8, food: 9, scrap: 15, meat: 21, gold: 22, pelt: 23, apelt: 26, foot: 37 };
 
 // ---------- loot areas ----------
 // ---- desert villages: a few tipis around a campfire that is only for show (no glow, keeps nothing away) ----
@@ -329,13 +329,14 @@ function xStep(dt, me) {
     if (tipCamp) {
       const feed = (GC.BY[me.d[2]] || GC.BY.forester).feed || 1, need = tipCamp[4] - tipCamp[3], lines = [];
       if (need > 15 * feed * .5) lines.push('🪵 ×' + Math.ceil(need / (15 * feed)) + ' to refuel');
-      lines.push(tipCamp[5] < RC.FIRE_MAX ? '⬆ Level ' + (tipCamp[5] + 1) + ': 🪨 ×' + 10 * tipCamp[5] : 'Fire is max level');
+      lines.push(tipCamp[5] < RC.FIRE_MAX ? '⬆ Level ' + (tipCamp[5] + 1) + ': ' + (RC.fireUp(tipCamp[5])[0] === 'gold' ? '🪙' : '🪨') + ' ×' + RC.fireUp(tipCamp[5])[1] : 'Fire is max level');
       const t = lines.join('\n'); if (fireTip.text !== t) fireTip.text = t; fireTip.position.set(tipCamp[1], tipCamp[2] - 78); fireTip.visible = true;
     } else fireTip.position.set(0, -78);
   }
   if (trOpen && me) { const l = LOOT.find(q => q.id === trOpen.id); if (!l || Math.hypot(me.x - l.tx, me.y - l.ty) > 190) closeTrader(); }
 }
 function xLights(li, sx, sy2) {   // campfire light holes in the night
+  if (VENDOR) { const L = getLight(li++); L.visible = true; L.position.set((W / 2 + (VENDOR.x - camX) * Z + sx) * LS, (H / 2 + (VENDOR.y - camY) * Z + sy2) * LS); L.scale.set(150 * Z * 2 * LS / 128); L.alpha = 1; }   // the merchant carries a lantern
   for (const id in campE) { const c = campE[id].d; if (c[3] <= 0) continue; const L = getLight(li++); L.visible = true; L.position.set((W / 2 + (c[1] - camX) * Z + sx) * LS, (H / 2 + (c[2] - camY) * Z + sy2) * LS); L.scale.set(c[6] * 1.25 * Z * 2 * LS / 128); L.alpha = 1; }
   return li;
 }
@@ -360,7 +361,9 @@ function buildTrader() {
   const rows = [];
   if (trOpen.ty === 5) { const c = GC.BY[mp[2]], ab = c && GC.ABIL[c.id]; if (ab) rows.push({ id: 'abil:' + c.id, e: ab.e, n: ab.n + ' (' + c.n + ')', d: ab.d + ' Cooldown ' + ab.cd + 's. Unlocks it for this game only.', cost: GC.abilCost(c), done: mp[25] > 0, doneT: 'Unlocked this game' }); }   // only the ability of the character you are playing, for this game only
   else for (const o of T.offers) rows.push({ id: o.id, e: o.e, n: o.n, d: o.d, cost: o.cost, done: o.armor ? (GEAR.armor || 0) >= o.armor : o.gear ? !!GEAR[o.gear] : false, doneT: o.armor ? 'Owned' : 'Owned' });
+  if (trOpen.ty !== 5 && rows.length && rows.every(r => r.done)) list.insertAdjacentHTML('beforeend', '<div class="lockhint">You have bought everything here.</div>');
   for (const r of rows) {
+    if (r.done && trOpen.ty !== 5) continue;   // what you can only buy once leaves the list
     const ok = Object.entries(r.cost).every(([k, n]) => (mp[COSTX[k]] || 0) >= n), el = document.createElement('div'); el.className = 'rc' + (r.done ? ' dim' : ok ? ' pick' : ' pick dim');
     el.innerHTML = '<div class="ic">' + r.e + '</div><div class="tx"><div class="nm">' + r.n + (r.done ? ' <span style="color:#7fe9a0;font-size:12px">✔ ' + r.doneT + '</span>' : '') + '</div><div class="ds">' + r.d + '</div><div class="co">' + costStr(r.cost, mp) + '</div></div>';
     el.onclick = () => { if (r.done) return; if (!ok) { $('trMsg').textContent = 'You can\'t afford that yet.'; $('trMsg').style.color = '#ff8a80'; return; } if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'trade', id: trOpen.id, offer: r.id })); };
@@ -403,7 +406,7 @@ function xCard(c, el) {
 // ---------- messages from the server ----------
 function xMsg(m) {
   const me = ents2['p' + myId];
-  if (m.t === 'loot') { SFX.levelup(); if (me) floatText(me.x, me.y - 24, m.msg, 0xffe082); notice(m.msg); }
+  if (m.t === 'loot') { if (m.empty) { SFX.chest(); if (me) floatText(me.x, me.y - 24, m.msg, 0xcfd8dc); return; } SFX.levelup(); if (me) floatText(me.x, me.y - 24, m.msg, 0xffe082); notice(m.msg); }
   else if (m.t === 'vendHome') { window.mapReveal && mapReveal(m.x, m.y); notice('🧳 You followed the ' + RC.TRADERS[m.ty].n + ' home - he is now marked on your map!'); SFX.levelup(); }
   else if (m.t === 'camped') { notice('Campfire lit! Feed it wood to keep it burning.'); SFX.levelup(); }
   else if (m.t === 'fish') { if (me) floatText(me.x, me.y - 14, m.n ? '+' + m.n + ' 🍓 fish!' : 'Nothing bit...', m.n ? 0x9be7ff : 0xcfd8dc); if (m.n) SFX.pickup(); }
@@ -441,13 +444,17 @@ function xActLabel(me) {
     '<button class="mini" id="pmResume" style="display:block;width:100%;margin:6px 0;padding:11px">Resume</button>' +
     '<button class="mini" id="pmSave" style="display:block;width:100%;margin:6px 0;padding:11px;background:#1565c0">💾 Save game</button>' +
     '<div id="pmInfo" style="font-size:12px;opacity:.85;min-height:34px;margin:4px 0 6px;line-height:1.35">Saves this whole game (every player, everything built and collected) to your account. One save per account; a new save replaces the old one.</div>' +
+    '<button class="mini gray" id="pmQuests" style="display:block;width:100%;margin:6px 0;padding:11px">📜 Daily quests</button>' +
+    '<button class="mini gray" id="pmGuide" style="display:block;width:100%;margin:6px 0;padding:11px">Guide</button>' +
     '<button class="mini gray" id="pmKeys" style="display:block;width:100%;margin:6px 0;padding:11px">🎮 Controls</button>' +
     '<div id="pmCtl" style="display:none;text-align:left;font-size:12.5px;line-height:1.55;margin:6px 0 4px;background:#0b1a2a;border-radius:10px;padding:10px 12px">' +
     '<b>Keyboard + mouse</b><br>W A S D / arrows - move &nbsp;·&nbsp; Shift - run<br>Mouse - aim (your character faces the crosshair)<br>Click / Q / F / J - attack &nbsp;·&nbsp; Space / E - ACT (chop, mine, pick, open, refuel)<br>R - rotate what you are placing, or use your ability &nbsp;·&nbsp; X - switch weapon &nbsp;·&nbsp; V - reload<br>1-7 - use the item in that slot &nbsp;·&nbsp; M - map &nbsp;·&nbsp; Esc - this menu<br>' +
-    '<b style="display:block;margin-top:6px">Touch</b>Left side of the screen: drag to move, push past the ring to run<br>ACT button: chop, mine, pick, open, refuel<br>ATTACK button: hold to keep attacking, drag it to aim<br>Weapon button (above ATTACK): tap to switch between melee and the guns you own<br>Slot buttons (right edge): tap to use an item &nbsp;·&nbsp; + / − zoom &nbsp;·&nbsp; 🗺️ map &nbsp;·&nbsp; ☰ this menu</div>' +
+    '<b style="display:block;margin-top:6px">Touch</b>Left side of the screen: drag to move, push past the ring to run<br>ACT button: chop, mine, pick, open, refuel<br>ACT can be dragged toward the tree or rock you want<br>ATTACK button: hold to keep attacking, drag it to aim. With a gun it says AIM: the shot comes 2 seconds later<br>Weapon button (above ATTACK): tap to switch between melee and the guns you own<br>Slot buttons (right edge): tap to use an item &nbsp;·&nbsp; + / − zoom &nbsp;·&nbsp; 🗺️ map &nbsp;·&nbsp; ☰ this menu</div>' +
     '<button class="mini gray" id="pmExit" style="display:block;width:100%;margin:6px 0;padding:11px">Exit to main menu</button></div>';
   document.body.appendChild(d);
   d.querySelector('#pmResume').onclick = () => xPause(false);
+  d.querySelector('#pmQuests').onclick = () => { xPause(false); showQuests(); };
+  d.querySelector('#pmGuide').onclick = () => { wsSend({ t: 'guide', on: PF.h ? 0 : 1 }); PF.h = PF.h ? null : []; hintShown.clear(); xPause(true); };
   d.querySelector('#pmKeys').onclick = () => { const c = d.querySelector('#pmCtl'); c.style.display = c.style.display === 'none' ? 'block' : 'none'; };
   const mb = document.createElement('button'); mb.id = 'menuBtn'; mb.className = 'zb'; mb.textContent = '☰'; mb.setAttribute('aria-label', 'Menu'); mb.style.cssText = 'bottom:max(196px,calc(env(safe-area-inset-bottom) + 186px));font-size:18px'; $('btns').appendChild(mb);   // phones have no Escape key
   mb.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); xPause(); });
@@ -455,7 +462,7 @@ function xActLabel(me) {
   d.querySelector('#pmExit').onclick = () => { try { sessionStorage.removeItem('rejoin'); } catch (e) { } runOver = true; try { ws.send(JSON.stringify({ t: 'quit' })); ws.close(); } catch (e) { } location.reload(); };
 })();
 const fmtBytes = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
-function xPause(on) { const m = $('pauseMenu'), show = on === undefined ? m.style.display === 'none' : on; m.style.display = show ? 'flex' : 'none'; if (show && PF.save) $('pmInfo').textContent = 'Last save: night ' + PF.save.n + ', ' + fmtBytes(PF.save.bytes) + ' (' + fmtBytes(PF.save.gz) + ' stored compressed).'; }
+function xPause(on) { const m = $('pauseMenu'), show = on === undefined ? m.style.display === 'none' : on; m.style.display = show ? 'flex' : 'none'; if (show) $('pmGuide').textContent = PF.h ? '📖 Guide: on (tap to turn off)' : '📖 Guide: off (tap to turn on)'; if (show && PF.save) $('pmInfo').textContent = 'Last save: night ' + PF.save.n + ', ' + fmtBytes(PF.save.bytes) + ' (' + fmtBytes(PF.save.gz) + ' stored compressed).'; }
 // lobby: continue the saved game
 function xLobby() {
   const b = $('loadBtn'); if (!b) return;

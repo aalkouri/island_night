@@ -6,7 +6,7 @@ const SPR = (() => {
   const OFF = /[?&]nosprites\b/.test(location.search);
   const CLS = 'berserker duelist engineer forager forester guard hunter legend lucky marine medic miner phantom pyro pyromancer scout sentinel shaman tech warden'.split(' ');
   const V3 = 'alien spitter brute charger villager mage zealot survivor wolf alpha_wolf bear mammoth boar golem imp rabbit penguin'.split(' ');   // these have _front, _side and _back
-  const ONE = 'salamander scorpion vulture tree pine cactus rock gold_ore berry_bush bench chest pot smelter spike_trap campfire wall rock_wall metal_wall gate boat sloop galleon axe pick sword spear pistol rifle steak'.split(' ');
+  const ONE = 'salamander scorpion vulture tree pine cactus rock gold_ore berry_bush bench chest pot smelter spike_trap campfire wall rock_wall metal_wall gate rock_gate metal_gate turret_base dish gas boat boat_hull oar0 oar1 boat_back boat_front sloop sloop_back sloop_front galleon galleon_back galleon_front axe pick sword spear pistol rifle steak'.split(' ');
   const has = new Set(ONE), TX = {}, st = {}; let ver = 1;   // ver goes up each time a picture arrives, so things waiting for one can look again
   for (const n of V3.concat(CLS.map(c => 'cls_' + c))) for (const v of ['_front', '_side', '_back']) has.add(n + v);
   const load = n => {
@@ -120,14 +120,14 @@ const SPR = (() => {
   }
 
   // ---- placed structures ----
-  const STR = { bench: ['bench', 72, 10], chest: ['chest', 58, 8], pot: ['pot', 56, 8], smelter: ['smelter', 62, 10], spike: ['spike_trap', 56, 14] };   // picture, width on screen, where its bottom edge sits
-  const WALLS = { '': 'wall', r: 'rock_wall', m: 'metal_wall' }, GATE_TINT = { '': 0xffffff, r: 0xa3a9b3, m: 0x86aacb };   // (there is one gate picture: rock and metal gates are tinted; cabin doors stay code-drawn)
+  const STR = { bench: ['bench', 72, 10], chest: ['chest', 58, 8], pot: ['pot', 56, 8], smelter: ['smelter', 62, 10], spike: ['spike_trap', 56, 14], gun: ['turret_base', 50, 12], flame: ['turret_base', 50, 12], dish: ['dish', 78, 16] };   // picture, width on screen, where its bottom edge sits
+  const WALLS = { '': 'wall', r: 'rock_wall', m: 'metal_wall' }, GATE_PIC = { '': 'gate', r: 'rock_gate', m: 'metal_gate' };   // (there is one gate picture: rock and metal gates are tinted; cabin doors stay code-drawn)
   function mkStruct(k, mat) {   // the picture(s) for one structure, or null if there is none (yet). rot: turns with the piece (walls and gates); the rest always face the camera
     mat = mat || '';
     if (k === 'wall') { const t = WALLS[mat] && get(WALLS[mat]); if (!t) return null; const s = new PIXI.Sprite(t); s.anchor.set(.5); s.k0 = 54 / t.width; s.y = 5; return { list: [s], rot: 1 }; }
     if (k === 'gate') {   // a double gate: two leaves side by side, each as wide as a wall piece
-      const t = mat in GATE_TINT && get('gate'); if (!t) return null;
-      return { list: [-1, 1].map(sg => { const s = new PIXI.Sprite(t); s.anchor.set(.5); s.k0 = 52 / t.width; s.sg = sg; return s; }), rot: 1, tint: GATE_TINT[mat] };
+      const t = GATE_PIC[mat] && get(GATE_PIC[mat]); if (!t) return null;
+      return { list: [-1, 1].map(sg => { const s = new PIXI.Sprite(t); s.anchor.set(.5); s.k0 = 52 / t.width; s.sg = sg; return s; }), rot: 1 };
     }
     const d = STR[k], t = d && get(d[0]); if (!t) return null;
     const s = new PIXI.Sprite(t); s.anchor.set(.5, 1); s.k0 = d[1] / t.width; s.y = d[2]; return { list: [s], rot: 0 };
@@ -166,13 +166,18 @@ const SPR = (() => {
   }
 
   // ---- boats: the rowing boat is seen from above and turns with its heading; the sloop and galleon are side-on pictures that only mirror ----
-  const BOATS = { boat: { len: 106, ay: .5, rot: 1 }, sloop: { len: 132, ay: .8 }, galleon: { len: 166, ay: .8 } };
-  function boat(e) {   // once a frame from stepBoats, after the code has set e.sp.rotation
-    const n = BOATS[e.bk] ? e.bk : 'boat', d = BOATS[n], t = get(n); if (!t) return;
-    if (e.sp.texture !== t) { e.sp.texture = t; e.sp.anchor.set(.5, d.ay); e.bs = d.len / t.width; e.bf = 1; }
-    const cx = Math.cos(e.ang); if (e.bf > 0 ? cx < -.15 : cx > .15) e.bf = -e.bf;
-    if (d.rot) e.sp.scale.set(e.bs, e.bs * e.bf); else { e.sp.rotation -= e.ang; e.sp.scale.set(e.bs * e.bf, e.bs); }
-    const k = .45 + .55 * Math.min(1, (e.lf == null ? 100 : e.lf) / 60), v = Math.round(255 * k); e.sp.tint = (v << 16) | (Math.round(v * .96) << 8) | Math.round(v * .92);   // a worn-out boat darkens
+  const BOATS = { boat: { len: 106, ay: .5, rot: 1 }, sloop: { len: 132, ay: .8 }, galleon: { len: 166, ay: .8 } }, BOATV = { boat: [98, .55, .5], sloop: [154, .74, .72], galleon: [206, .78, .76] };   // BOATV: height on screen and where the waterline sits, seen from behind / from the front
+  // each boat has three pictures (from the side, from behind, from the front): [picture, height on screen, where the waterline sits, the rim riders sit behind, the seats]
+  const LOOKS = {"boat":[["boat_hull",71,0.5,[[0,0.28],[0.1,0.29],[0.15,0.38],[0.22,0.43],[0.3,0.46],[0.42,0.505],[0.55,0.535],[0.7,0.53],[0.8,0.495],[0.9,0.43],[1,0.36]],[[0.64,0.76],[0.36,0.72]]],["boat_back",98,0.55,[[0,0.755],[1,0.755]],[[0.5,0.91],[0.5,0.62]]],["boat_front",98,0.5,[[0,0.42],[0.1,0.5],[0.14,0.57],[0.25,0.655],[0.4,0.73],[0.42,0.69],[0.58,0.69],[0.6,0.73],[0.75,0.655],[0.86,0.57],[0.9,0.5],[1,0.42]],[[0.5,0.9],[0.5,0.58]]]],"sloop":[["sloop",145,0.8,[[0,0.67],[0.05,0.685],[0.12,0.71],[0.22,0.745],[0.32,0.76],[0.45,0.762],[0.6,0.74],[0.71,0.7],[0.74,0.66],[0.85,0.615],[0.93,0.58],[1,0.54]],[[0.28,0.88],[0.68,0.84],[0.46,0.88]]],["sloop_back",154,0.74,[[0,0.787],[1,0.787]],[[0.5,0.91],[0.27,0.82],[0.73,0.82]]],["sloop_front",154,0.72,[[0,0.6],[0.06,0.64],[0.1,0.67],[0.2,0.725],[0.35,0.775],[0.45,0.8],[0.55,0.8],[0.65,0.775],[0.8,0.725],[0.9,0.67],[0.94,0.64],[1,0.6]],[[0.5,0.91],[0.27,0.83],[0.73,0.83]]]],"galleon":[["galleon",182,0.8,[[0,0.625],[0.27,0.67],[0.29,0.692],[0.43,0.7],[0.48,0.768],[0.7,0.745],[0.755,0.68],[0.91,0.62],[1,0.54]],[[0.59,0.87],[0.37,0.8],[0.82,0.775],[0.49,0.85]]],["galleon_back",206,0.78,[[0,0.75],[1,0.75]],[[0.5,0.845],[0.26,0.81],[0.74,0.81],[0.5,0.7]]],["galleon_front",206,0.76,[[0,0.63],[0.08,0.66],[0.12,0.71],[0.2,0.755],[0.3,0.775],[0.42,0.785],[0.46,0.745],[0.54,0.745],[0.58,0.785],[0.7,0.775],[0.8,0.755],[0.88,0.71],[0.92,0.66],[1,0.63]],[[0.5,0.86],[0.25,0.81],[0.75,0.81],[0.5,0.7]]]]};
+  function boat(e) {   // once a frame from stepBoats, after the code has set e.sp.rotation: picks the picture; gives back its measurements for boatExtras
+    const n = LOOKS[e.bk] ? e.bk : 'boat', cx = Math.cos(e.ang), sn = Math.sin(e.ang), ax = Math.abs(cx), ay = Math.abs(sn);
+    e.view = (e.view ? ax <= ay * 1.25 : ax < ay * .8) ? (sn > 0 ? 2 : 1) : 0;   // 0 from the side, 1 from behind (going up the screen), 2 from the front
+    if (cx < -.2) e.bf = -1; else if (cx > .2 || !e.bf) e.bf = 1;
+    const L = LOOKS[n][e.view], t = get(L[0]); e.sp.rotation -= e.ang; if (!t) return null;   // (the pictures never turn with the heading: only the sea's lean is left)
+    if (e.sp.texture !== t) { e.sp.texture = t; e.sp.anchor.set(.5, L[2]); }
+    const k = L[1] / t.height, fx = e.view ? 1 : e.bf; e.sp.scale.set(k * fx, k);
+    const w = .45 + .55 * Math.min(1, (e.lf == null ? 100 : e.lf) / 60), v = Math.round(255 * w); e.sp.tint = (v << 16) | (Math.round(v * .96) << 8) | Math.round(v * .92);   // a worn-out boat darkens
+    return { L, t, k, fx, w: L[1] * t.width / t.height, h: L[1] };
   }
   function boatGhost(sp) { const t = get('boat'); if (t) { sp.texture = t; sp.scale.set(BOATS.boat.len / t.width); } }
 

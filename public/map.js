@@ -74,7 +74,7 @@ function drawMap() {
       for (let i = 40; i >= 0; i--) { const a = a0 - Math.PI / 4 + i / 40 * Math.PI / 2, rr = RC.snowIn(a); lg.lineTo(X(Math.cos(a) * rr), Y(Math.sin(a) * rr)); }
       lg.closePath(); lg.fill();
     } else {
-      const own = b === 's' ? '#eef4fa' : b === 'l' ? '#4a2a2e' : '#dcb26e'; lg.fillStyle = own; lg.fillRect(0, 0, size, size);
+      const own = b === 's' ? '#eef4fa' : b === 'l' ? '#4a2a2e' : b === 'f' ? '#3f8040' : '#dcb26e'; lg.fillStyle = own; lg.fillRect(0, 0, size, size);
       if (b === 'm') { lg.fillStyle = '#eef4fa'; lg.beginPath(); const B = r * 3; [[-B, -B], [B, -B], [B, 0], [-B, 0]].forEach(([t, w], i) => { const x = X(ix + ux * t + vx * w), y = Y(iy + uy * t + vy * w); i ? lg.lineTo(x, y) : lg.moveTo(x, y); }); lg.closePath(); lg.fill(); }   // the snow half
       half(lg, '#3f8040', RC.FOREST_CUT);   // the forest quarter facing home
     }
@@ -85,13 +85,14 @@ function drawMap() {
   mg.beginPath(); mg.arc(X(0), Y(0), (RR + 160) * s, 0, TAU); mg.fill();   // the whole home island
   for (const [ix, iy, r] of mapAll.isl.slice(1)) { const [ux, uy] = RC.homeDir(ix, iy); mg.beginPath(); mg.arc(X(ix + ux * r * .85), Y(iy + uy * r * .85), r * .42 * s, 0, TAU); mg.fill(); }   // the start of each outer island
   const rr = MCELL * 1.9 * s; for (const k of mapCells) { const cx = Math.floor(k / 1000) - 400, cy = (k % 1000) - 400; mg.beginPath(); mg.arc(X(cx * MCELL), Y(cy * MCELL), Math.max(2, rr), 0, TAU); mg.fill(); }
+  for (const t of S.st || []) if (t[1] === 'dish') { mg.beginPath(); mg.arc(X(t[2]), Y(t[3]), RC.DISH_R * s, 0, TAU); mg.fill(); }   // a satellite dish shows everything around it
   lg.globalCompositeOperation = 'destination-in'; lg.drawImage(M, 0, 0);
   // fog + revealed map
   g.fillStyle = '#0d1a28'; g.fillRect(0, 0, size, size);
   g.fillStyle = '#12263a'; for (let i = 0; i < 260; i++) { const a = (i * 97) % size, b = (i * 211 + 40) % size; g.globalAlpha = .35; g.beginPath(); g.arc(a, b, 18 + (i % 7) * 6, 0, TAU); g.fill(); } g.globalAlpha = 1;   // cloud puffs
   g.drawImage(L, 0, 0);
   // markers
-  const revealed = (x, y) => { const k = mkey(Math.round(x / MCELL), Math.round(y / MCELL)); return Math.hypot(x, y) < RR + 160 || mapCells.has(k); };
+  const revealed = (x, y) => { const k = mkey(Math.round(x / MCELL), Math.round(y / MCELL)); return Math.hypot(x, y) < RR + 160 || mapCells.has(k) || (S.st || []).some(t => t[1] === 'dish' && Math.hypot(t[2] - x, t[3] - y) < RC.DISH_R); };
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '16px system-ui,sans-serif';
   const fireBar = (x, y, fuel, max) => {   // how much fuel a fire has left, as a bar right under its icon (an empty fire = an empty red bar)
     const f = Math.max(0, Math.min(1, max > 0 ? fuel / max : 0)), w = 34, h = 6, bx = x - w / 2, by = y + 13;

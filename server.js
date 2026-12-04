@@ -3,9 +3,10 @@ const http = require('http'), fs = require('fs'), path = require('path'), zlib =
 const { WebSocketServer } = require('ws');
 const GC = require('./public/classes.js');
 const RC = require('./public/recipes.js');
+const QC = require('./public/quests.js');
 const PORT = process.env.PORT || 80;
 const PUB = path.join(__dirname, 'public');
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain', '.webp': 'image/webp', '.png': 'image/png' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain', '.webp': 'image/webp', '.png': 'image/png', '.ogg': 'audio/ogg' };
 
 // ---------- player profiles (no login: a secret random id stored in the player's browser) ----------
 function pickDir() {
@@ -51,7 +52,8 @@ function claimLegacy(email, pid) {
   delete profiles[pid]; pcount--; dirty = true;
 }
 const ownedOf = p => GC.DEFAULT_OWNED.concat(p ? p.owned : []);
-const view = p => ({ save: p && p.save ? { at: p.save.at, n: p.save.n, bytes: p.save.bytes, gz: p.save.gz } : null, abil: p && p.abil ? Object.keys(p.abil) : [], d: p ? p.d : 0, owned: ownedOf(p), last: p && ownedOf(p).includes(p.last) ? p.last : 'forester', n: p ? p.n : 0, bn: p ? p.bn || 0 : 0, xp: p && p.xp ? p.xp : {} });
+function guideOf(p) { if (p.h === undefined) { p.h = !p.bn && !p.n ? [] : null; dirty = true; } return p.h; }   // the guide is for new players: an account that has already survived a night has it off until it is turned on
+const view = p => ({ day: today(), q: p && p.q && p.q.day === today() ? p.q : { day: today(), n: [0, 0, 0], s: 0 }, h: p ? guideOf(p) : null, save: p && p.save ? { at: p.save.at, n: p.save.n, bytes: p.save.bytes, gz: p.save.gz } : null, abil: p && p.abil ? Object.keys(p.abil) : [], d: p ? p.d : 0, owned: ownedOf(p), last: p && ownedOf(p).includes(p.last) ? p.last : 'forester', n: p ? p.n : 0, bn: p ? p.bn || 0 : 0, xp: p && p.xp ? p.xp : {} });
 const cleanApp = m => {   // what a phone sends, cut down to what it should hold
   const n = (v, max) => Math.max(0, Math.min(max, Math.floor(+v || 0))), xp = {}; if (!m || typeof m !== 'object') return null;
   for (const c of GC.LIST) { const v = n(m.xp && m.xp[c.id], 1e7); if (v) xp[c.id] = v; }
@@ -188,8 +190,12 @@ function solidPt(st, x, y) {
 function farSolid(st, x, y) { const e = (st.len || (st.k === 'gate' ? GATE_HALF : 0)) + st.r + 100; return Math.abs(x - st.x) > e || Math.abs(y - st.y) > e; }   // cheap box test: a creature that far from a structure cannot touch it, so skip the expensive nearest-point maths
 function shove(structs, e, dx, dy, r) { const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8)); for (let k = 0; k < n; k++) { e.x += dx / n; e.y += dy / n; if (r < 0) continue; for (const st of structs) { if (st.k === 'trap' || st.k === 'spike' || (st.k === 'gate' && st.open) || farSolid(st, e.x, e.y)) continue; const [qx, qy, qr] = solidPt(st, e.x, e.y), sd = Math.hypot(e.x - qx, e.y - qy), mn = qr + r; if (sd < mn && sd > 0.01) { e.x = qx + (e.x - qx) / sd * mn; e.y = qy + (e.y - qy) / sd * mn; } } } }   // a big knock-back moves in 8px steps, pushed out of walls after each one, so it cannot jump through a thin cabin wall
 const STRUCT = { bench: { r: RC.RADIUS.bench }, chest: { r: RC.RADIUS.chest }, pot: { r: RC.RADIUS.pot }, smelter: { r: RC.RADIUS.smelter }, wall: { r: RC.RADIUS.wall, hp: 150 }, gate: { r: RC.RADIUS.gate, hp: 50 }, spike: { r: RC.RADIUS.spike, hp: 120 },   // gates are much weaker than walls
-   trap: { r: RC.RADIUS.trap } };
-const BAG_MAX = 99, BAG_KEYS = ['wood', 'stone', 'food', 'scrap', 'meat', 'gold', 'pelt', 'apelt', 'ammoP', 'ammoR'];   // no item stack in a bag goes past 99
+   trap: { r: RC.RADIUS.trap }, gun: { r: RC.RADIUS.gun, hp: 260 }, flame: { r: RC.RADIUS.flame, hp: 320 }, dish: { r: RC.RADIUS.dish } };
+const TUR = k => k === 'gun' || k === 'flame';   // the turrets you build: they block the way like a wall, and enemies can break them
+const COST_NAME = { wood: 'wood', stone: 'rocks', food: 'berries', scrap: 'metal scrap', gold: 'gold ore', pelt: 'wolf pelts', apelt: 'alpha pelt', meat: 'meat', foot: "lucky rabbit's feet", gas: 'gas canister' };
+const KILL_QUEST = { alien: 'alien', brute: 'alien', spitter: 'alien', villager: 'raider', mage: 'raider', zealot: 'raider', rabbit: 'prey', scorpion: 'prey', penguin: 'prey', sal: 'prey', boar: 'prey', wolf: 'beast', alpha: 'beast', bear: 'beast' };
+const today = () => new Date().toISOString().slice(0, 10);   // the UTC calendar day: which daily quests there are
+const BAG_MAX = 99, BAG_KEYS = ['wood', 'stone', 'food', 'scrap', 'meat', 'gold', 'pelt', 'apelt', 'ammoP', 'ammoR', 'foot'];   // no item stack in a bag goes past 99
 const CHEST_CAP = 500, REACH = 62;   // collision radius / hit points of placed structures
 const SPILL = { t: 5, r: 3, c: 8, p: 12 };   // a pine gives far more wood
 const SPEAR_REACH = 30;   // how much further than the normal swing the spear's poke reaches (straight ahead)
@@ -213,7 +219,7 @@ const CRIT = {
 const hasBiome = (is, b) => b === 'f' || is.b === b || (is.b === 'm' && (b === 's' || b === 'd'));   // does this island have that biome somewhere?
 const DIST_F = (x, y, wr = WORLD_R) => Math.max(0, Math.min(1, (Math.hypot(x, y) - R) / (wr - R)));   // 0 at home's shore, 1 at the far edge: out there alphas are common and bears / mammoths appear   // snow wolves: count, respawn s, hp, notice range, give-up range, max chase from home spot, speeds (players walk 150), bite   // a cactus gives more wood than a tree
 // ---------- the archipelago: island 0 is home (all forest); the others are random sizes, each 25% forest on the side facing home and 75% its own biome (b) ----------
-const WORLD_R = 24000, WORLD_R_V1 = 30000, MAP_VER = 2, BOAT_SPEED = 190, BOAT_AHEAD = 100, ISL_VER = 5;   // ISL_VER: bump when island generation changes so saved rooms regenerate their outer islands
+const WORLD_R = 24000, WORLD_R_V1 = 30000, MAP_VER = 3, BOAT_SPEED = 190, BOAT_AHEAD = 100, ISL_VER = 5;   // ISL_VER: bump when island generation changes so saved rooms regenerate their outer islands
 function seeded(code) { let h = 2166136261; for (const ch of String(code)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); let a = h >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 // outer islands come in all sizes (about 1/6 of home's radius up to 1.4x) and are lumpy blobs, never circles (see RC.shapeK). The two nearest sit 500-1100 of
 // open sea from home's shore; the rest spread over the world, as many as fit (up to 60), with at least 450 of sea between any two shores
@@ -223,6 +229,54 @@ function islandsClash(A, B, gap) {   // do the real outlines of two islands come
   for (const [P, Q] of [[A, B], [B, A]]) for (let k = 0; k < 64; k++) { const a = k / 64 * 6.2832, e = RC.edgeR(P, a); if (RC.inIsland(Q, P.x + Math.cos(a) * e, P.y + Math.sin(a) * e, -gap)) return true; }
   return Math.hypot(A.x - B.x, A.y - B.y) < Math.min(A.r, B.r) * 0.6;   // (one inside the other)
 }
+// how much an island holds, next to one as big as home (the big islands of map version 3 hold up to 2.5 times as much)
+function islandFull(is) { return Math.min(is.big ? 2.5 : 1, (is.r / R) * (is.r / R) * 1.3); }
+// Map version 3 (from the phone app): about ten islands, none smaller than home, the two nearest first and then the
+// largest that still fit; forest, snow, mixed, desert and volcano are likelier the farther an island is from home.
+// Games saved on map version 2 keep their islands: a saved game says which map it was made on.
+const BIOME_TIERS = [['f', .60, .05], ['s', .30, .15], ['m', .05, .15], ['d', .04, .30], ['l', .01, .35]];   // kind, chance close to home, chance at the edge of the world
+function genBigIslands(code, wr) {
+  const rnd = seeded(code + '@big'), out = [{ x: 0, y: 0, r: R, b: 'f' }];
+  let size = 1.6, tries = 0;
+  while (out.length < 13 && size >= 1) {
+    const near = out.length <= 2, r = R * (near ? 1 + rnd() * .25 : size * (.94 + rnd() * .06));
+    const bound = r * RC.SHAPE_MAX, lo = R + bound + (near ? 500 : ISL_GAP), hi = near ? lo + 600 : wr - bound - 300;
+    const dist = lo + rnd() * (hi - lo), a = rnd() * 6.283, x = Math.cos(a) * dist, y = Math.sin(a) * dist;
+    const s = +(out.length * 1.7).toFixed(1), cand = { x, y, r, s };
+    if (hi < lo || r < R || out.some(i => islandsClash(cand, i, ISL_GAP))) { if (++tries > 600) { tries = 0; size -= .05; } continue; }
+    if (!near && size > 1.35) size -= .05;
+    out.push({ x: Math.round(x), y: Math.round(y), r: Math.round(r), s, b: 'f', big: 1 });
+  }
+  // what grows where: the islands in order of how far their near shore is from home
+  const far = out.slice(1).map((is, k) => ({ is, k, d: Math.hypot(is.x, is.y) - is.r })).sort((p, q) => p.d - q.d || p.k - q.k).map(e => e.is);
+  far.forEach((is, k) => {
+    const t = far.length > 1 ? Math.max(0, Math.min(1, (k / (far.length - 1) - .2) / .7)) : 0, u = t * t * (3 - 2 * t);
+    let q = rnd(); is.b = BIOME_TIERS[BIOME_TIERS.length - 1][0];
+    for (const [b, atHome, atEdge] of BIOME_TIERS) if ((q -= atHome + (atEdge - atHome) * u) < 0) { is.b = b; break; }
+  });
+  // every kind of land is somewhere: what is missing takes the place of the farthest island of a kind there are others of
+  for (const [b, ok] of [['l', 'l'], ['d', 'dm'], ['s', 'sm']]) {
+    if (far.some(is => ok.includes(is.b))) continue;
+    for (let k = far.length - 1; k >= 0; k--) { const is = far[k]; if (is.b === 'f' || far.filter(o => o.b === is.b).length > 1) { is.b = b; break; } }
+  }
+  return out;
+}
+
+// In some cabins a gas canister stands on the floor until someone takes it (the same cabins and spots for a given code).
+function gasSpots(code, cabins) {
+  const rnd = seeded(code + '#gas'), out = [];
+  for (const c of cabins) {
+    if (rnd() >= .3) continue;
+    for (let t = 0; t < 20; t++) {
+      const x = (rnd() - .5) * (c.w - 120), y = (rnd() - .5) * (c.h - 120);
+      if (c.decor.some(d => Math.abs(d[1] - x) < d[3] / 2 + 26 && Math.abs(d[2] - y) < d[4] / 2 + 26)) continue;
+      if (c.divs.some(d => Math.abs((d[0] ? x : y) - d[1]) < 34)) continue;
+      out.push([Math.round(c.x + x), Math.round(c.y + y)]); break;
+    }
+  }
+  return out;
+}
+
 function genIslandsLegacy(code) {   // the original layout (map version 1): kept so older saved games still load with the islands they were saved with
   const rnd = seeded(code), out = [{ x: 0, y: 0, r: R, b: 'f' }]; let tries = 0;
   while (out.length < 61 && tries++ < 80000) {
@@ -257,7 +311,8 @@ function islandRes(is, idx, code) {
   const rnd = seeded(code + '#' + idx), A = Math.PI * is.r * is.r, out = [];
   // part: true = only in the forest quarter, false = only in the biome's three quarters, null = anywhere
   const add = (k, n, part, biome) => { for (let i = 0, tries = 0; i < n && tries < n * 40; tries++) { const a = rnd() * 6.283, d = 30 + Math.sqrt(rnd()) * (RC.edgeR(is, a) - 110), x = is.x + Math.cos(a) * d, y = is.y + Math.sin(a) * d; if (part !== null && RC.inForestPart(is.x, is.y, is.r, x, y) !== part) continue; if (biome && RC.biomeAt(is.x, is.y, is.r, is.b, x, y) !== biome) continue; const kk = k === 'r' && rnd() < GOLD_P ? 'g' : k; out.push({ k: kk, x, y, hp: HP[kk], mhp: HP[kk], rt: 0, isl: idx }); i++; } };
-  add('t', Math.max(2, Math.round(A * 0.25 * 1.3e-5)), true); add('b', Math.max(1, Math.round(A * 0.25 * 3.2e-6)), true);   // forest quarter: trees + berry bushes
+  const wood = is.b === 'f' ? 1 : 0.25, inWood = is.b === 'f' ? null : true;   // (map version 3) an island may be forest all over
+  add('t', Math.max(2, Math.round(A * wood * 1.3e-5)), inWood); add('b', Math.max(1, Math.round(A * wood * 3.2e-6)), inWood);   // forest quarter: trees + berry bushes
   const half = is.b === 'm' ? 0.5 : 1;   // a mixed island has cacti on its desert half and pines on its snow half
   if (is.b === 'd' || is.b === 'm') add('c', Math.max(3, Math.round(A * 0.75 * half * 1.1e-5)), false, 'd');   // desert: cacti
   if (is.b === 's' || is.b === 'm') add('p', Math.max(3, Math.round(A * 0.75 * half * 1.0e-5)), false, 's');   // snow: snowy pines
@@ -271,7 +326,7 @@ const runPayout = days => { let t = 0; for (let d = 1; d <= days; d++) t += d <=
 function genLoot(islands, code) {
   const out = []; let id = 1;
   for (let i = 1; i < islands.length; i++) {
-    const is = islands[i], rnd = seeded(code + '@loot' + i), n = Math.max(1, Math.round((5 + Math.floor(rnd() * 4)) * Math.min(1, (is.r / R) * (is.r / R) * 1.3)));   // small islands have fewer loot spots
+    const is = islands[i], rnd = seeded(code + '@loot' + i), n = Math.max(1, Math.round((5 + Math.floor(rnd() * 4)) * islandFull(is)));   // small islands have fewer loot spots
     for (let k = 0, tries = 0; k < n && tries < 800; tries++) {
       const a = rnd() * 6.283, d = 160 + Math.sqrt(rnd()) * Math.max(100, RC.edgeR(is, a) - 520), x = is.x + Math.cos(a) * d, y = is.y + Math.sin(a) * d;
       if (out.some(l => l.isl === i && Math.hypot(l.x - x, l.y - y) < 500)) continue;
@@ -323,7 +378,7 @@ function genCabins(islands, code, loot) {
     return true;
   };
   for (let i = 0; i < islands.length; i++) {
-    const is = islands[i], n = i === 0 ? 5 : is.r > 2600 ? 1 : is.r > 1200 ? (rnd() < 0.5 ? 1 : 0) : 0, k = i === 0 ? 1 : Math.max(.6, Math.min(1, is.r / 2200));
+    const is = islands[i], n = i === 0 ? 5 : is.big ? Math.round(islandFull(is)) : is.r > 2600 ? 1 : is.r > 1200 ? (rnd() < 0.5 ? 1 : 0) : 0, k = i === 0 ? 1 : Math.max(.6, Math.min(1, is.r / 2200));
     for (let m = 0; m < n; m++) for (let t = 0; t < 120; t++) {
       const a = rnd() * 6.283, d = i === 0 ? CAMP_CLEAR + 260 + rnd() * (R - 560 - CAMP_CLEAR - 260) : Math.sqrt(rnd()) * (RC.edgeR(is, a) - 300);
       const w = Math.round((400 + rnd() * 520) * k), h = Math.round((320 + rnd() * 380) * k), hw = w / 2, hh = h / 2;
@@ -395,7 +450,7 @@ function genLava(islands, code, loot) {
   const rnd = seeded(code + '@lava'), out = [];
   for (let i = 1; i < islands.length; i++) {
     const is = islands[i]; if (is.b !== 'l') continue; let n = 0;
-    for (let t = 0; t < 400 && n < 12; t++) {
+    for (let t = 0; t < (is.big ? 900 : 400) && n < (is.big ? 24 : 12); t++) {
       const a = rnd() * 6.283, d = 250 + Math.sqrt(rnd()) * Math.max(100, RC.edgeR(is, a) - 750), x = is.x + Math.cos(a) * d, y = is.y + Math.sin(a) * d, r = 60 + rnd() * 80;
       if (RC.biomeAt(is.x, is.y, is.r, is.b, x, y) !== 'l' || RC.biomeAt(is.x, is.y, is.r, is.b, x + Math.cos(a) * r, y + Math.sin(a) * r) !== 'l') continue;
       if (out.some(q => Math.hypot(q.x - x, q.y - y) < q.r + r + 160) || loot.some(l => Math.hypot(l.x - x, l.y - y) < r + 420 || Math.hypot(l.cx - x, l.cy - y) < r + 200 || Math.hypot(l.tx - x, l.ty - y) < r + 200)) continue;
@@ -410,7 +465,7 @@ function genVillages(islands, code, loot, lava) {
   for (let i = 1; i < islands.length; i++) {
     const is = islands[i]; if (is.b !== 'd' && is.b !== 'm') continue;
     let made = 0;   // two camps on each desert island
-    for (let t = 0; t < 200 && made < 2; t++) {
+    for (let t = 0; t < 200 && made < (is.big ? Math.round(1 + islandFull(is)) : 2); t++) {
       const a = rnd() * 6.283, d = 400 + Math.sqrt(rnd()) * Math.max(100, RC.edgeR(is, a) - 1000), x = is.x + Math.cos(a) * d, y = is.y + Math.sin(a) * d;
       if (RC.biomeAt(is.x, is.y, is.r, is.b, x, y) !== 'd' || !RC.inIsland(is, x, y, 500) || out.some(v => v.isl === i && Math.hypot(v.x - x, v.y - y) < 1300)) continue;
       if (loot.some(l => Math.hypot(l.x - x, l.y - y) < 500 || Math.hypot(l.cx - x, l.cy - y) < 400 || Math.hypot(l.tx - x, l.ty - y) < 400)) continue;
@@ -421,7 +476,7 @@ function genVillages(islands, code, loot, lava) {
   const cr = seeded(code + '@cults');
   for (let i = 1; i < islands.length; i++) {
     const is = islands[i]; if (is.b !== 'l') continue; let made = 0;
-    for (let t = 0; t < 300 && made < 2; t++) {
+    for (let t = 0; t < 300 && made < (is.big ? Math.round(1 + islandFull(is)) : 2); t++) {
       const a = cr() * 6.283, d = 400 + Math.sqrt(cr()) * Math.max(100, RC.edgeR(is, a) - 1000), x = is.x + Math.cos(a) * d, y = is.y + Math.sin(a) * d;
       if (RC.biomeAt(is.x, is.y, is.r, is.b, x, y) !== 'l' || !RC.inIsland(is, x, y, 500) || out.some(v => v.isl === i && Math.hypot(v.x - x, v.y - y) < 1300)) continue;
       if (loot.some(l => Math.hypot(l.x - x, l.y - y) < 500 || Math.hypot(l.cx - x, l.cy - y) < 400 || Math.hypot(l.tx - x, l.ty - y) < 400)) continue;
@@ -465,7 +520,7 @@ class Room {
       this.res.push({ k: kk, x, y, hp: HP[kk], mhp: HP[kk], rt: 0 }); i++;
     } };
     add('t', 540, CAMP_CLEAR); add('r', 336); add('b', BUSHES);   // 4x the area of the old island, same density
-    this.islands = mv >= 2 ? genIslands(code, this.worldR) : genIslandsLegacy(code); this.islands.forEach((is, i) => { if (i > 0) this.res.push(...islandRes(is, i, code)); });
+    this.islands = mv >= 3 ? genBigIslands(code, this.worldR) : mv >= 2 ? genIslands(code, this.worldR) : genIslandsLegacy(code); this.islands.forEach((is, i) => { if (i > 0) this.res.push(...islandRes(is, i, code)); });
     this.tgone = []; this.loot = genLoot(this.islands, code); this.lava = genLava(this.islands, code, this.loot); this.villages = genVillages(this.islands, code, this.loot, this.lava);
     { const cb = genCabins(this.islands, code, this.loot); this.cabins = cb.cabins; this.loot.push(...cb.loot); this.clearCabinRes(); }
     this.reset();
@@ -490,7 +545,53 @@ class Room {
     }
     return d;
   }
-  vendorGo(v, tx, ty, sp, dt) { const dx = tx - v.x, dy = ty - v.y, d = Math.hypot(dx, dy); if (d > 1) { const m = Math.min(d, sp * dt); v.x += dx / d * m; v.y += dy / d * m; v.fa = Math.atan2(dy, dx); } return Math.hypot(tx - v.x, ty - v.y); }
+  vendorGo(v, tx, ty, sp, dt) {   // he walks to (tx, ty), round the cabins: v.way holds the corners still to pass
+    if (!v.goal || !v.way || v.goal[0] !== tx || v.goal[1] !== ty) { v.goal = [tx, ty]; v.way = this.wayRound(v.x, v.y, tx, ty); }
+    let left = sp * dt;
+    while (left > 0) {
+      const g = v.way.length ? v.way[0] : v.goal, dx = g[0] - v.x, dy = g[1] - v.y, d = Math.hypot(dx, dy);
+      if (d > 1) { const m = Math.min(d, left); v.fa = Math.atan2(dy, dx); v.x += dx / d * m; v.y += dy / d * m; }
+      left -= Math.max(d, 1);
+      if (!v.way.length) break;
+      if (left >= 0 || d <= 1) v.way.shift();
+    }
+    return Math.hypot(tx - v.x, ty - v.y);
+  }
+  wayRound(x, y, tx, ty) {   // the shortest way over land that goes round the cabins: the corners to pass before the place itself
+    const room = 36, CABW = 11;
+    const off = (c, p) => Math.max(Math.abs(p[0] - c.x) - c.w / 2, Math.abs(p[1] - c.y) - c.h / 2);
+    const from = [x, y], to = [tx, ty], mx = (x + tx) / 2, my = (y + ty) / 2, reach = Math.hypot(tx - x, ty - y) / 2 + 900;
+    const near = (this.cabins || []).filter(c => Math.hypot(c.x - mx, c.y - my) < reach + c.w / 2 + c.h / 2);
+    const clear = (a, b) => {   // does the straight line between two places stay clear of the cabins?
+      for (const c of near) {
+        const m = Math.min(room, Math.min(off(c, a), off(c, b))) - 1;   // a place close to a wall may be reached, but not through the cabin
+        if (m < -CABW) continue;   // one of them is inside
+        let t0 = 0, t1 = 1;
+        for (const [o, d, h] of [[a[0] - c.x, b[0] - a[0], c.w / 2 + m], [a[1] - c.y, b[1] - a[1], c.h / 2 + m]]) {
+          if (Math.abs(d) < 1e-9) { if (Math.abs(o) >= h) t1 = -1; continue; }
+          const p = (-h - o) / d, q = (h - o) / d; t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q));
+        }
+        if (t0 < t1) return false;
+      }
+      return true;
+    };
+    if (!near.length || clear(from, to)) return [];
+    const at = [from, to];
+    for (const c of near) for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const p = [c.x + sx * (c.w / 2 + room), c.y + sy * (c.h / 2 + room)];
+      if (!this.isWater(p[0], p[1]) && !near.some(o => o !== c && off(o, p) < room / 2)) at.push(p);
+    }
+    const far = at.map(() => Infinity), back = at.map(() => -1), done = at.map(() => false); far[0] = 0;
+    for (;;) {   // the shortest way from corner to corner
+      let i = -1; for (let k = 0; k < at.length; k++) if (!done[k] && far[k] < Infinity && (i < 0 || far[k] < far[i])) i = k;
+      if (i < 0) return [];   // no way round
+      if (i === 1) break;
+      done[i] = true;
+      for (let k = 1; k < at.length; k++) { const d = far[i] + Math.hypot(at[k][0] - at[i][0], at[k][1] - at[i][1]); if (done[k] || d >= far[k] || !clear(at[i], at[k])) continue; far[k] = d; back[k] = i; }
+    }
+    const way = []; for (let i = back[1]; i > 0; i = back[i]) way.unshift([at[i][0], at[i][1]]);
+    return way;
+  }
   vendorGone() { const v = this.vendor; if (!v) return; this.loot = this.loot.filter(l => l !== v.l); this.vendor = null; }
   spawnVendor(P) {
     const cands = [];
@@ -499,13 +600,13 @@ class Room {
       if (f) cands.push({ i, f }); }
     if (!cands.length) return false;
     const { i, f } = cands[Math.floor(Math.random() * cands.length)], is = this.islands[i];
-    const types = [1, 2, 3, 4, 5].filter(t => this.loot.some(l => l.trader === t)); if (!types.length) return false;
+    const types = [1, 2, 3, 4, 5].filter(t => t !== this.vLast && this.loot.some(l => l.trader === t)); if (!types.length) return false;   // never the same one twice in a row
     const type = types[Math.floor(Math.random() * types.length)], hl = this.loot.find(l => l.trader === type), hi = hl.isl, his = this.islands[hi] || this.islands[0];
     const S = this.shoreNear(is, f.x, f.y, Math.atan2(his.y - is.y, his.x - is.x)), ux = Math.cos(S.a), uy = Math.sin(S.a);
     let B0 = null; for (const dd of [1500, 1300, 1700, 1900, 1100, 2100]) { const bx = S.x + ux * dd, by = S.y + uy * dd; if (this.isWater(bx, by) && this.isWater(S.x + ux * dd * .5, S.y + uy * dd * .5)) { B0 = [bx, by]; break; } }
     if (!B0) return false;
     const v = { id: this.nid++, type, i, f, S, ux, uy, L: [S.x + ux * 70, S.y + uy * 70], hl, hi, st: 0, bx: B0[0], by: B0[1], ba: Math.atan2(-uy, -ux), x: B0[0], y: B0[1], fa: Math.atan2(-uy, -ux), t: 0, prog: 1e9, pt: 0 };
-    v.l = { id: this.nid++, isl: -1, x: v.x, y: v.y, b: 'f', seed: 0, tier: 0, cx: 0, cy: 0, trader: 0, tx: v.x, ty: v.y, visit: 1 }; this.loot.push(v.l); this.vendor = v;
+    v.l = { id: this.nid++, isl: -1, x: v.x, y: v.y, b: 'f', seed: 0, tier: 0, cx: 0, cy: 0, trader: 0, tx: v.x, ty: v.y, visit: 1 }; this.loot.push(v.l); this.vendor = v; this.vLast = type;
     for (const p of P) if (this.onIsland(p, i)) send(p.ws, { t: 'toast', msg: '⛵ A traveling merchant (' + RC.TRADERS[type].n + ') is sailing in...' });
     return true;
   }
@@ -536,7 +637,10 @@ class Room {
     } else if (v.st === 4) {   // sailing home
       v.x = v.bx; v.y = v.by; v.fa = v.ba;
       const left = this.vendorSail(v, v.H[0], v.H[1], dt);
-      if (left < 12) { v.st = 5; v.x = v.Sh.x - Math.cos(v.Sh.a) * 25; v.y = v.Sh.y - Math.sin(v.Sh.a) * 25; }
+      if (left < 12) {   // gone as soon as he touches his own island (whoever followed him there is shown where he lives)
+        for (const p of P) if (!p.down && Math.hypot(p.x - v.bx, p.y - v.by) < VEND.sight) send(p.ws, { t: 'vendHome', x: Math.round(v.hl.tx), y: Math.round(v.hl.ty), ty: v.type });
+        return this.vendorGone();
+      }
       else { v.pt += dt; if (left < v.prog - 30) { v.prog = left; v.pt = 0; } else if (v.pt > 14) return this.vendorGone(); }   // (no progress: give up)
     } else if (v.st === 5) {   // walking to where his stall is
       if (this.vendorGo(v, v.hl.tx, v.hl.ty, VEND.walk * 1.4, dt) < 8) { v.st = 6; v.t = 0; for (const p of P) if (!p.down && Math.hypot(p.x - v.x, p.y - v.y) < VEND.sight) send(p.ws, { t: 'vendHome', x: Math.round(v.hl.tx), y: Math.round(v.hl.ty), ty: v.type }); }
@@ -558,9 +662,9 @@ class Room {
     }
   }
   endRun() {   // everyone is down: pay out by days survived, send everyone back to the title screen, and start the room fresh
-    const days = Math.max(0, this.night - 1), pay = runPayout(days);
+    const days = Math.max(0, this.night - 1);
     for (const p of this.players.values()) {
-      p.ended = 1; let got = 0;
+      p.ended = 1; let got = 0; const pay = runPayout(Math.max(0, this.night - (p.since || 1)));   // the days survived since this player came into the run
       if (p.prof && pay > 0) { const before = p.prof.d; award(p, pay, 'run'); got = p.prof.d - before; }
       const by = p.runBy || {}, all = Object.values(by).reduce((s, v) => s + v, 0), total = p.prof ? p.prof.d : 0;
       send(p.ws, { t: 'over', n: days, d: got, total, before: total - all, kills: p.runK || {}, gems: { days: by.run || 0, kills: by.kills || 0, chest: by.chest || 0, other: all - (by.run || 0) - (by.kills || 0) - (by.chest || 0) } });
@@ -569,13 +673,14 @@ class Room {
     this.players.clear(); this.away.clear(); this.reset(); this.ended = 1;
   }
   reset() {
-    this.c = +process.env.START_C || 0; this.night = +process.env.START_N || 1; this.fire = { fuel: 150, lvl: 1 }; this.aliens = []; this.over = 0;
+    this.c = +process.env.START_C || 0; this.night = +process.env.START_N || 1; this.fire = { fuel: 150, lvl: 1, slow: 0, gas: 0 }; this.aliens = []; this.over = 0; this.vLast = 0;
     for (const r of this.res) r.hp = r.mhp;
     if (process.env.START_BREAKALL) for (const r of this.res) { r.hp = 0; r.rt = 1e9; }   // (test hook: size a worst-case save)
     this.drops = []; this.pend = []; this.struct = []; this.chargerNight = 0; this.islNight = {}; this.boats = []; this.camps = []; this.bullets = []; this.zones = []; this.turrets = []; for (const l of this.loot || []) l.open = 0; this.arrows = []; this.rabbits = []; this.rabT = 0; this.rabFull = 0; this.wolves = []; this.wolfT = 0; this.raidNight = 0; this.scrapFound = !!process.env.START_SCRAPFOUND;
     if (process.env.START_BENCH) this.struct.push({ id: this.nid++, k: 'bench', x: 110, y: 0, r: RC.RADIUS.bench, hp: 0, mhp: 0, rot: 0 });   // (test hook)
     this.vendorGone(); this.vSched = 0; this.addCabinWalls();
-    for (const p of this.players.values()) { this.respawn(p); p.gear = {}; p.buff = { speed: 0, regen: 0, dmg: 0 }; p.kb = null; p.slots = []; }
+    for (const g of gasSpots(this.code, this.cabins || [])) this.drops.push({ id: this.nid++, k: 'q', x: g[0], y: g[1], ttl: 1e9, food: 'gas' });   // the gas canisters standing in some cabins
+    for (const p of this.players.values()) { this.respawn(p); p.gear = {}; p.buff = { speed: 0, regen: 0, dmg: 0 }; p.kb = null; p.slots = []; p.foot = 0; p.aim = 0; p.tf = 0; p.since = 1; }
   }
   respawn(p) {
     const c = GC.BY[p.cls]; p.mhp = c.hp; p.hp = c.hp; p.down = 0; p.rev = 0; p.smax = GC.staMax(lvOf(p)); p.sta = p.smax; p.tired = 0; p.staCd = 0;
@@ -669,7 +774,7 @@ class Room {
   enclosure(p) {
     const now = Date.now(); if (p._enc && now - p._enc.t < 500) return p._enc.walls;
     { const c = this.cabinAt(p.x, p.y); if (c && c.doorSt && c.doorSt.every(d => !d.open)) { const out = c.doorSt.filter(d => d.hp > 0); out.cab = c; p._enc = { t: now, walls: out.length ? out : null }; return p._enc.walls; } }   // shut inside a cabin: the doors are what enemies break
-    const CELL = 20, H = 30, walls = this.struct.filter(st => !st.cab && (st.k === 'wall' || (st.k === 'gate' && !st.open)) && Math.abs(st.x - p.x) < H * CELL + 80 && Math.abs(st.y - p.y) < H * CELL + 80);
+    const CELL = 20, H = 30, walls = this.struct.filter(st => !st.cab && (st.k === 'wall' || TUR(st.k) || (st.k === 'gate' && !st.open)) && Math.abs(st.x - p.x) < H * CELL + 80 && Math.abs(st.y - p.y) < H * CELL + 80);
     let out = null;
     if (walls.length >= 3) {
       const N = 2 * H + 1, blk = new Int16Array(N * N).fill(-1), ox = p.x - H * CELL, oy = p.y - H * CELL;
@@ -690,7 +795,7 @@ class Room {
   // An enemy whose straight line to the player is blocked steps toward the neighbouring cell that is closer (by walking distance), so it goes around instead of pushing at the wall.
   pathField(p) {
     const now = Date.now(); if (p._pf && now - p._pf.t < 400) return p._pf;
-    const CELL = 20, H = 30, N = 2 * H + 1, walls = this.struct.filter(st => (st.k === 'wall' || st.k === 'cwall' || (st.k === 'gate' && !st.open)) && Math.abs(st.x - p.x) < H * CELL + 80 + (st.len || 0) && Math.abs(st.y - p.y) < H * CELL + 80 + (st.len || 0));
+    const CELL = 20, H = 30, N = 2 * H + 1, walls = this.struct.filter(st => (st.k === 'wall' || st.k === 'cwall' || TUR(st.k) || (st.k === 'gate' && !st.open)) && Math.abs(st.x - p.x) < H * CELL + 80 + (st.len || 0) && Math.abs(st.y - p.y) < H * CELL + 80 + (st.len || 0));
     if (!walls.length) return (p._pf = { t: now, none: 1 });
     const blk = new Int16Array(N * N).fill(-1), ox = p.x - H * CELL, oy = p.y - H * CELL;
     walls.forEach((st, wi) => { const len = st.k === 'gate' ? GATE_HALF : (st.len || 0), a = (st.rot || 0) * Math.PI / 4, ux = Math.cos(a), uy = Math.sin(a), rr = (st.k === 'gate' ? 12 : st.r) + 12;
@@ -720,7 +825,7 @@ class Room {
     const cx = ox + (best[0] + .5) * CELL, cy = oy + (best[1] + .5) * CELL, d = Math.hypot(cx - x, cy - y) || 1; return { blocked: true, dir: [(cx - x) / d, (cy - y) / d] };
   }
   wallToBreak(x, y) {   // the closest wall / closed gate to an enemy that has been stuck behind walls for a while (as a { st, qx, qy, qr } target)
-    const list = this.struct.filter(st => (st.k === 'wall' || (st.k === 'gate' && !st.open)) && st.hp > 0 && Math.abs(st.x - x) < 500 && Math.abs(st.y - y) < 500);
+    const list = this.struct.filter(st => (st.k === 'wall' || TUR(st.k) || (st.k === 'gate' && !st.open)) && st.hp > 0 && Math.abs(st.x - x) < 500 && Math.abs(st.y - y) < 500);
     return list.length ? this.nearWall(list, x, y) : null;
   }
   nearWall(list, x, y) {   // the closest wall of an enclosure to (x, y): { st, qx, qy, qr }
@@ -764,7 +869,7 @@ class Room {
     const q = (this.pools || []).find(x => x.id === id), toast = msg => send(p.ws, { t: 'toast', msg });
     if (!q) return toast('The fish swam away.');
     if (!ok || Date.now() - f.t < 2500 || Math.hypot(p.x - q.x, p.y - q.y) > 260) return toast('It got away!');
-    q.left--; p['fish' + q.kind] = (p['fish' + q.kind] || 0) + 1;   // the pool holds a few fish; it disappears when they are all caught
+    q.left--; p['fish' + q.kind] = (p['fish' + q.kind] || 0) + 1; this.did(p, 'fish');   // the pool holds a few fish; it disappears when they are all caught
     send(p.ws, { t: 'fishCaught', kind: q.kind, left: q.left });
   }
   resGrid() {   // trees, cacti, rocks and ore are solid at their base: a coarse grid so a player only checks what is right beside them
@@ -778,17 +883,17 @@ class Room {
     for (const b of this.boats) {   // now and then a ridden boat far from land draws a shark
       if (!b.riders.length || this.sharks.some(s => s.tg === b.id)) continue; if (shoreDist(b.x, b.y) < 700 || Math.random() > dt / 45) continue;
       const a = Math.random() * 6.283, d = 650 + Math.random() * 250, x = b.x + Math.cos(a) * d, y = b.y + Math.sin(a) * d; if (!this.isWater(x, y)) continue;
-      this.sharks.push({ id: this.nid++, x, y, fa: a + Math.PI, tg: b.id, cd: 2, bite: 0, ttl: 100 });
+      this.sharks.push({ id: this.nid++, x, y, fa: a + Math.PI, tg: b.id, cd: 2, bite: 0, slow: 0, ttl: 100 });
       for (const id of b.riders) { const q = this.players.get(id); if (q) send(q.ws, { t: 'toast', msg: '🦈 A shark fin! Keep moving - or get to shore.' }); }
     }
     for (const s of this.sharks) {
       if (s.out !== undefined) { s.out -= dt; continue; }   // leaving: it leaps and splashes back down (the client animates it), then it is gone
-      s.ttl -= dt; s.cd -= dt; s.bite -= dt; const b = this.boats.find(x => x.id === s.tg);
+      s.ttl -= dt; s.cd -= dt; s.bite -= dt; s.slow = (s.slow || 0) - dt; const b = this.boats.find(x => x.id === s.tg);
       if (!b || !b.riders.length || shoreDist(b.x, b.y) < 450 || s.ttl <= 0) { s.out = SHARK_OUT; continue; }   // the boat is gone, empty, or near land (or it got bored): the shark dives away
       const dx = b.x - s.x, dy = b.y - s.y, d = Math.hypot(dx, dy) || 1; s.fa = Math.atan2(dy, dx);
-      if (d > 70) { const nx = s.x + dx / d * 205 * dt, ny = s.y + dy / d * 205 * dt; if (this.isWater(nx, ny)) { s.x = nx; s.y = ny; } }
+      if (d > 70) { const v = s.slow > 0 ? 205 * .7 : 205, nx = s.x + dx / d * v * dt, ny = s.y + dy / d * v * dt; /* (it is slower for a second after a bite) */ if (this.isWater(nx, ny)) { s.x = nx; s.y = ny; } }
       else if (s.cd <= 0) {
-        s.cd = 4; s.bite = 0.4; b.life -= RC.BOATS[b.type || 'boat'].life * 0.25;
+        s.cd = 4; s.bite = 0.4; s.slow = 1; b.life -= RC.BOATS[b.type || 'boat'].life * 0.25;
         for (const id of b.riders) { const q = this.players.get(id); if (q) send(q.ws, { t: 'bite' }); }
       }
     }
@@ -809,9 +914,9 @@ class Room {
   }
   placeBoat(p, i) {
     const fail = msg => ({ ok: false, msg });
-    if (p.down || p.boat) return fail('Not now.'); if (!RC.BOATS[p.slots[i]]) return fail('You have no boat there.');
+    if (p.down) return fail('Not now.'); if (p.boat) return fail('You are already in a boat.'); if (!RC.BOATS[p.slots[i]]) return fail('You have no boat there.');
     const x = p.x + Math.cos(p.fa) * BOAT_AHEAD, y = p.y + Math.sin(p.fa) * BOAT_AHEAD;
-    if (!this.isWater(x, y)) return fail('A boat can only go in the water - stand at the shore and face the sea.');
+    if (!this.isWater(x, y)) return fail('Boats only go in the water: stand at the shore and face the sea.');
     if (this.boats.some(b => Math.hypot(b.x - x, b.y - y) < 90)) return fail('Too close to another boat.');
     const type = p.slots[i]; p.slots.splice(i, 1); this.boats.push({ id: this.nid++, type, x, y, ang: p.fa, riders: [], drv: 0 });
     return { ok: true, msg: 'Boat placed. Walk up to it and press ACT to get in.' };
@@ -827,10 +932,11 @@ class Room {
     if (p.boat) return no('Not from a boat.');
     const ii = this.landAt(p.x, p.y); if (ii <= 0) return no('Campfires go on the outer islands - home already has its fire.');
     const is = this.islands[ii]; if (!RC.inIsland(is, p.x, p.y, 250)) return no('Too close to the shore.');
-    if (this.camps.some(c => c.isl === ii)) return no('This island already has a campfire - only one per island.');
+    if (this.camps.some(c => c.isl === ii)) return no('You already have a campfire on this island.');
+    if ((this.cabins || []).some(c => this.inCabin(c, p.x, p.y, 120))) return no('Too close to a cabin.');
     if (this.camps.some(c => Math.hypot(c.x - p.x, c.y - p.y) < 260)) return no('Too close to another campfire.');
     if (this.res.some(r => r.isl === ii && Math.hypot(r.x - p.x, r.y - p.y) < 140)) return no('Too close to a tree, rock, bush or ore - find a clearer spot.');   // (resources are checked even while they are chopped and regrowing)
-    p.slots.splice(i, 1); this.camps.push({ id: this.nid++, isl: ii, x: p.x, y: p.y, fuel: 120, lvl: 1 }); send(p.ws, { t: 'camped' });
+    p.slots.splice(i, 1); this.camps.push({ id: this.nid++, isl: ii, x: p.x, y: p.y, fuel: 120, lvl: 1, slow: 0, gas: 0 }); send(p.ws, { t: 'camped' }); this.did(p, 'camp');
   }
   stepTwins(P) {   // a trader and his twin: when a player gets close to one, the other one leaves for good
     if (this.twT = (this.twT || 0) + 1, this.twT % 10) return;
@@ -838,7 +944,7 @@ class Room {
       if (!l.tw || !l.trader || l.visit) continue;
       const f = P.find(p => !p.down && Math.hypot(p.x - l.tx, p.y - l.ty) < 450); if (!f) continue;
       const o = this.loot.find(q => q.id === l.tw); l.tw = 0; if (!o) continue;
-      o.tw = 0; o.trader = 0; (this.tgone || (this.tgone = [])).push(o.id);
+      o.tw = 0; o.trader = 0; (this.tgone || (this.tgone = [])).push(o.id); for (const p of P) send(p.ws, { t: 'tgone', x: o.tx, y: o.ty });
       for (const p of P) send(p.ws, { t: 'toast', msg: (p === f ? 'You found the ' : f.name + ' found the ') + RC.TRADERS[l.trader].n + '! The other one has left.' });
     }
   }
@@ -851,20 +957,23 @@ class Room {
   }
   openChest(p, l) {
     const R2 = (a, b) => a + Math.floor(Math.random() * (b - a + 1)), got = [];
-    const give = (k, n, e) => { n = Math.min(n, BAG_MAX - (p[k] || 0)); if (n > 0) { p[k] = (p[k] || 0) + n; got.push('+' + n + ' ' + e); } };
+    const give = (k, n, e) => { n = Math.min(n, BAG_MAX - (p[k] || 0)); if (n > 0) { p[k] = (p[k] || 0) + n; got.push('+' + n + ' ' + e); if (k === 'scrap') this.did(p, 'scrap', n); } };
     const t = l.tier;
+    if (l.cab && Math.random() < RC.CABIN_EMPTY) { l.open = 1; send(p.ws, { t: 'loot', tier: 0, empty: 1, msg: "It's empty." }); return; }   // a third of what you open in a cabin holds nothing
+    const gas = chance => { if (Math.random() >= chance) return; got.push('+1 ⛽'); if (p.slots.length < slotCap(p, this)) p.slots.push('gas'); else this.pend.push({ k: 'q', food: 'gas', x: p.x, y: p.y, t: 0.4 }); };   // no slot free: it stays at your feet
     const ammo = (chance, mult) => { if (Math.random() < chance) { if (Math.random() < 0.6) { const n = Math.min(R2(6, 12) * mult, BAG_MAX - (p.ammoP || 0)); if (n > 0) { p.ammoP = (p.ammoP || 0) + n; got.push('+' + n + ' pistol rounds'); } } else { const n = Math.min(R2(3, 5) * mult, BAG_MAX - (p.ammoR || 0)); if (n > 0) { p.ammoR = (p.ammoR || 0) + n; got.push('+' + n + ' rifle rounds'); } } } };   // ammunition turns up in chests and cabin furniture
     if (l.kind && l.kind !== 'chest') {   // cabin furniture: scrap, and often something better (gold, a pelt, now and then a gem)
-      give('scrap', R2(2, 5), '🔩'); const x = Math.random();
-      if (x < 0.30) give('gold', R2(1, 2), '🪙'); else if (x < 0.50) give('pelt', 1, '🐺'); if (Math.random() < 0.04) { award(p, 1, 'chest'); got.push('+1 💎'); } ammo(0.35, 1);
-      l.open = 1; this.scrapFound = true; send(p.ws, { t: 'loot', tier: 1, msg: { cabinet: 'Cabinet', barrel: 'Barrel', crate: 'Crate', shelf: 'Shelf' }[l.kind] + ': ' + got.join('  ') }); return;
+      give('scrap', R2(2, 5), '🔩');   // (nothing that animals drop: that only comes from hunting)
+      if (Math.random() < 0.30) give('gold', R2(1, 2), 'gold ore'); if (Math.random() < 0.04) { award(p, 1, 'chest'); got.push('+1 💎'); } ammo(0.35, 1); gas(0.08);
+      l.open = 1; this.scrapFound = true; this.did(p, 'loot'); send(p.ws, { t: 'loot', tier: 1, msg: got.length ? got.join('  ') : 'Your bag is full' }); return;   // in a cabin: only what you got
     }
     // chests hold only what the traders want: scrap and gold (pelts come from wolves)
-    give('scrap', t === 1 ? R2(2, 4) : t === 2 ? R2(5, 8) : R2(9, 14), '🔩'); if (t >= 2) give('gold', t === 2 ? R2(1, 2) : R2(3, 5), '🪙');
+    give('scrap', t === 1 ? R2(2, 4) : t === 2 ? R2(5, 8) : R2(9, 14), '🔩'); if (t >= 2) give('gold', t === 2 ? R2(1, 2) : R2(3, 5), 'gold ore');
     const dia = t === 3 ? R2(2, 4) : t === 2 && Math.random() < 0.3 ? 1 : 0; if (dia) { award(p, dia, 'chest'); got.push('+' + dia + ' 💎'); }
-    ammo(t === 1 ? 0.25 : 0.5, t === 3 ? 2 : 1);
-    l.open = 1; this.scrapFound = this.scrapFound || got.some(g => g.includes('🔩'));
-    send(p.ws, { t: 'loot', tier: t, msg: ['', 'Small', 'Silver', 'Golden'][t] + ' chest: ' + got.join('  ') });
+    ammo(t === 1 ? 0.25 : 0.5, t === 3 ? 2 : 1); gas(t === 1 ? 0.1 : t === 2 ? 0.15 : 0.25);
+    l.open = 1; this.scrapFound = this.scrapFound || got.some(g => g.includes('🔩')); this.did(p, 'loot');
+    const what = got.length ? got.join('  ') : 'Your bag is full';
+    send(p.ws, { t: 'loot', tier: t, msg: l.cab ? what : ['', 'Small', 'Silver', 'Golden'][t] + ' chest: ' + what });
   }
   trade(p, lid, offerId) {
     const fail = msg => ({ ok: false, msg }), l = this.loot.find(x => x.id === lid);
@@ -881,13 +990,13 @@ class Room {
       if (o.armor && (p.gear.armor || 0) >= o.armor) return fail('You already wear equal or better armor.'); if (o.gear && p.gear[o.gear]) return fail('You already have that.');
       cost = o.cost;
       apply = () => {
-        if (o.armor) p.gear.armor = o.armor; else if (o.gear) { p.gear[o.gear] = true; if (o.gear === 'pistol' || o.gear === 'rifle') { p.wpn = o.gear; if (o.gear === 'pistol') { p.magP = GUN_MAG.pistol; p.ammoP = (p.ammoP || 0) + 18; } else { p.magR = GUN_MAG.rifle; p.ammoR = (p.ammoR || 0) + 9; } p.reload = null; } }   // a gun you just bought is selected, and comes with some rounds
+        if (o.armor) p.gear.armor = o.armor; else if (o.gear) { p.gear[o.gear] = true; if (o.gear === 'pistol' || o.gear === 'rifle') { p.wpn = o.gear; if (o.gear === 'pistol') { p.magP = GUN_MAG.pistol; p.ammoP = (p.ammoP || 0) + 18; } else { p.magR = GUN_MAG.rifle; p.ammoR = (p.ammoR || 0) + 9; } p.reload = null; p.aim = 0; p.tf = 0; } }   // a gun you just bought is selected, and comes with some rounds
         else if (o.ammo) p['ammo' + o.ammo] = (p['ammo' + o.ammo] || 0) + o.amt;
         else if (o.item) { if (p.slots.length < slotCap(p, this)) p.slots.push(o.item); else { const q = this.landPoint(p.x + 30, p.y + 30, 50); this.pend.push({ k: 'q', food: o.item, x: q[0], y: q[1], t: 0.2 }); } }
       };
     }
-    for (const k in cost) if ((p[k] || 0) < cost[k]) return fail('You need ' + Object.entries(cost).map(([a, b]) => b + ' ' + a).join(', ') + '.');
-    for (const k in cost) p[k] -= cost[k]; apply();
+    for (const k in cost) if ((p[k] || 0) < cost[k]) return fail('You need ' + Object.entries(cost).map(([a, b]) => b + ' ' + (COST_NAME[a] || a)).join(', ') + ' in your bag.');
+    for (const k in cost) p[k] -= cost[k]; apply(); this.did(p, 'trade');
     return { ok: true, msg: 'Deal!' };
   }
   hurt(p, d) {   // every hit on a player goes through here (armor, Bulwark, Blood Rage)
@@ -895,10 +1004,10 @@ class Room {
     p.hp -= d; if (p.hp <= 0) { p.hp = 0; p.down = 1; p.rev = 0; }
   }
   killKey(a) {   // what kind of creature was that (for the game-over kill list)
-    if (a.rab) return a.crit || 'rabbit'; if (a.vul) return 'vulture'; if (a.sp) return a.sp; if (a.big === 1) return 'bear'; if (a.big === 2) return 'mammoth'; if (a.wolf) return a.alpha ? 'alpha' : 'wolf';
+    if (a.rab) return a.crit || 'rabbit'; if (a.vul) return 'vulture'; if (typeof a.sp === 'string') return a.sp; /* (an animal's kind; an alien's sp is its speed) */ if (a.big === 1) return 'bear'; if (a.big === 2) return 'mammoth'; if (a.wolf) return a.alpha ? 'alpha' : 'wolf';
     if (a.spit) return 'spitter'; if (a.k === 1) return 'brute'; if (a.k === 5) return 'mage'; if (a.k === 6) return 'zealot'; if (a.k >= 3) return 'villager'; return 'alien';
   }
-  tally(p, a) { p.runK = p.runK || {}; const k = this.killKey(a); p.runK[k] = (p.runK[k] || 0) + 1; gainXp(p, a.k === 2 && !a.wolf && !a.rab ? KILL_XP.charger : KILL_XP[k] || 2); }
+  tally(p, a) { p.runK = p.runK || {}; const k = this.killKey(a); p.runK[k] = (p.runK[k] || 0) + 1; if (KILL_QUEST[k]) this.did(p, KILL_QUEST[k]); gainXp(p, a.k === 2 && !a.wolf && !a.rab ? KILL_XP.charger : KILL_XP[k] || 2); }
   killCredit(p, a) { if (a.hp <= 0 && !a.cred) { a.cred = 1; this.tally(p, a); if (p.prof) { p.prof.k++; dirty = true; if (p.prof.k % 10 === 0) award(p, 1, 'kills'); } } }
   aoe(p, x, y, r, dmg, stun) {   // damage (and stun) every alien and wolf in a circle; the Charger cannot be hurt
     for (const a of this.aliens) if (a.hp > 0 && a.k !== 2 && Math.hypot(a.x - x, a.y - y) < r) { a.hp -= dmg; if (stun) a.stunT = stun; this.killCredit(p, a); }
@@ -922,7 +1031,7 @@ class Room {
       case 'meteor': { const [x, y] = ahead(350); this.aoe(p, x, y, 170, 120, 1); break; }
       case 'inferno': this.aoe(p, p.x, p.y, 220, 50, 2); break;
       case 'signal': { const F = this.fireNear(p, 600); if (!F) return no('No campfire close enough.'); F.f.fuel = RC.fuelMax(F.f.lvl); F.f.slow = 60; break; }
-      case 'massrevive': for (const q of all) { if (q.down) { q.down = 0; q.rev = 0; q.hp = q.mhp * 0.5; } q.hp = Math.min(q.mhp, q.hp + q.mhp * 0.3); send(q.ws, { t: 'fx', k: 'heal' }); } break;
+      case 'massrevive': for (const q of all) { if (q.down) { q.down = 0; q.rev = 0; q.hp = q.mhp * 0.5; send(q.ws, { t: 'revived' }); } q.hp = Math.min(q.mhp, q.hp + q.mhp * 0.3); send(q.ws, { t: 'fx', k: 'heal' }); } break;
       case 'sprint': B.haste = 6; break;
       case 'bulwark': for (const q of all) if (!q.down && Math.hypot(q.x - p.x, q.y - p.y) < 220) B.shield = 8, q.buff.shield = 8; break;
       case 'volley': for (let k = 0; k < 16; k++) this.shoot(p, k / 16 * 6.2832, 25, 700, 0.6, 1); break;
@@ -986,19 +1095,23 @@ class Room {
     if (r.kind !== 'gear') {
       if (!CF) return fail('Stand inside a camp to build.');
       const x = p.x + Math.cos(p.fa) * 58, y = p.y + Math.sin(p.fa) * 58, d = Math.hypot(x - CF.x, y - CF.y), campR = RC.camp(CF.f.lvl), isl = this.islands[CF.f.isl | 0] || this.islands[0];
-      const sr = STRUCT[r.kind].r, station = r.kind !== 'wall' && r.kind !== 'trap' && r.kind !== 'gate' && r.kind !== 'spike';
+      const sr = STRUCT[r.kind].r, station = r.kind !== 'wall' && r.kind !== 'trap' && r.kind !== 'gate' && r.kind !== 'spike' && !TUR(r.kind) && r.kind !== 'dish';
+      if ((this.cabins || []).some(c => this.inCabin(c, x, y, sr + 20))) return fail('There is a cabin in the way.');
       if (d < RC.fireClear(r.kind)) return fail('Too close to the fire. Nothing can be built on or against it.');
       if (station && d > campR) return fail('Stand inside the camp (the fire ring), a little away from the fire, facing a free spot.');
       if (!station && d > campR + 200) return fail('Walls and traps go in or just outside the camp.');
       if (!RC.inIsland(isl, x, y, 50)) return fail('Too close to the water.');
       if (this.struct.filter(st => st.k === r.kind && (st.m || '') === (r.mat || '') && this.inCamp(CF, st)).length >= (r.max || 99)) return fail('You have built the maximum number of those.');
       for (const st of this.struct) {   // nothing may be crafted too close to anything else
-        const stWall = st.k === 'wall' || st.k === 'gate' || st.k === 'spike', dd = Math.hypot(st.x - x, st.y - y);
+        const stWall = st.k === 'wall' || st.k === 'gate' || st.k === 'spike' || TUR(st.k) || st.k === 'dish', dd = Math.hypot(st.x - x, st.y - y);
         const need = station && !stWall ? RC.STATION_GAP : (station || !stWall) ? RC.WALL_GAP : st.r + sr - 4;
         if (dd < need) return fail(need > 60 ? 'Too close to another structure. Keep stations about ' + RC.STATION_GAP + ' apart (walls about ' + RC.WALL_GAP + ' from stations).' : 'Something is already there. Turn and try another spot.');
       }
       this.pay(p, r.cost);
       const st = { id: this.nid++, k: r.kind, x, y, r: sr, hp: r.hp || STRUCT[r.kind].hp || 0, mhp: r.hp || STRUCT[r.kind].hp || 0, m: r.mat || undefined, rot: r.norot ? 0 : ((Math.trunc(+rot) || 0) % 8 + 8) % 8, items: r.kind === 'chest' ? { wood: 0, stone: 0, food: 0, scrap: 0 } : null, smelt: r.kind === 'smelter' ? { q: 0, prog: 0 } : null }; this.struct.push(st);
+      if (TUR(st.k)) { st.ang = 0; st.cd = 0; st.fr = 0; }   // a turret: where it points, until its next shot, how long its flash / flame still shows
+      if (st.k === 'wall' || st.k === 'gate') this.did(p, 'wall');
+      if (st.k === 'dish') for (const q of this.players.values()) send(q.ws, { t: 'dish', x: Math.round(x), y: Math.round(y) });
       return { ok: true, msg: r.kind === 'bench' ? 'Crafting bench placed! More recipes unlocked.' : r.n + ' placed.' };
     }
     this.pay(p, r.cost); p.gear[r.gear] = 1;
@@ -1029,12 +1142,13 @@ class Room {
     return { ok: true, msg: 'Put in ' + k * RC.SMELT.cost + ' rocks.' };
   }
   // Materials are drawn from the crafter's own bag first, then from the chests (oldest chest first). Chests are put-only.
-  pool(p, res) { let n = p[res] || 0; for (const t of this.struct) if (t.items) n += t.items[res] || 0; return n; }
+  pool(p, res) { let n = p[res] || 0; if (RC.ITEM_BY[res]) for (const s of p.slots) if (s === res) n++; /* (a gas canister is paid from an item slot) */ for (const t of this.struct) if (t.items) n += t.items[res] || 0; return n; }
   canPay(p, cost) { for (const k in cost) if (cost[k] && this.pool(p, k) < cost[k]) return false; return true; }
   pay(p, cost) {
     for (const k in cost) {
       let need = cost[k] || 0; if (!need) continue;
-      const own = Math.min(p[k] || 0, need); p[k] -= own; need -= own;
+      if (RC.ITEM_BY[k]) { for (let j = p.slots.length - 1; j >= 0 && need > 0; j--) if (p.slots[j] === k) { p.slots.splice(j, 1); need--; } continue; }
+      const own = Math.min(p[k] || 0, need); p[k] = (p[k] || 0) - own; need -= own;
       for (const t of this.struct) { if (!need) break; if (!t.items) continue; const take = Math.min(t.items[k] || 0, need); t.items[k] -= take; need -= take; }
     }
   }
@@ -1054,6 +1168,7 @@ class Room {
     this.pay(p, f.cost);
     const pot = this.struct.find(s => s.k === 'pot' && this.near(p, s)), a = Math.PI * (0.15 + Math.random() * 0.7), dd = pot.r + 24 + Math.random() * 18;
     this.pend.push({ k: 'q', food: id, x: pot.x + Math.cos(a) * dd, y: pot.y + Math.sin(a) * dd, t: 0.45 });   // the dish pops out of the pot and lands on the floor to be picked up
+    this.did(p, 'cook');
     return { ok: true, msg: f.n + ' popped out of the pot!' };
   }
   useSlot(p, i) {   // eat/drink what is in one of your 3 slots, or set a trap down where you stand
@@ -1068,7 +1183,11 @@ class Room {
       send(p.ws, { t: 'trapSet' }); return;
     }
     if (id === 'campfire') return this.placeCampfire(p, i);
-    if (id === 'foot') return send(p.ws, { t: 'toast', msg: "Your lucky rabbit's foot. Hold on to it." });
+    if (id === 'gas') {   // a gas canister: poured into the campfire you stand next to
+      const F = this.fireNear(p, 120); if (!F) return send(p.ws, { t: 'toast', msg: 'Stand next to a campfire to pour it in.' });
+      p.slots.splice(i, 1); F.f.fuel = RC.fuelMax(F.f.lvl); F.f.gas = RC.GAS_SEC;
+      send(p.ws, { t: 'gasUsed' }); send(p.ws, { t: 'toast', msg: 'The fire is full, and burns slower for 2 minutes.' }); return;
+    }
     if (!RC.FOOD_BY[id]) return;
     p.slots.splice(i, 1);
     if (id === 'steak') p.hp = Math.min(p.mhp, p.hp + 80);
@@ -1100,7 +1219,7 @@ class Room {
     if ((this.rabT = (this.rabT || 0) - dt) <= 0) {   // top the forests back up, one per island at a time - only islands with a player near; an island's animals all appear at once when someone arrives
       this.rabT = RAB.respawn; const act = this.act || new Set(); this.popR = this.popR || new Set();
       for (let i = 0; i < this.islands.length; i++) { if (!act.has(i)) continue; const fill = !this.popR.has(i); this.popR.add(i); for (const key in CRIT) {
-        const C = CRIT[key], want = i === 0 ? C.n[0] : hasBiome(this.islands[i], C.b) ? this.scaleN(i, C.n[1]) : 0;
+        const C = CRIT[key], want = i === 0 ? C.n[0] : hasBiome(this.islands[i], C.b) ? this.scaleN(i, C.n[1] * (this.islands[i].b === 'f' ? 2 : 1)) : 0;   // (an island that is forest all over holds twice the forest animals)
         for (let k = 0; k < (fill ? 14 : 1); k++) {
           if (this.rabbits.filter(b => b.isl === i && (b.crit || 'rabbit') === key).length >= want) break;
           const q = this.rabSpot(i, key); if (q) this.rabbits.push({ id: this.nid++, rab: 1, crit: key, x: q[0], y: q[1], hx: q[0], hy: q[1], isl: i, hp: 1, fa: Math.random() * 6.283, wt: 0, wa: 0, run: 0, sit: 1, side: 1 });
@@ -1177,7 +1296,7 @@ class Room {
     }
   }
   scaleN(i, n) {   // how many of a creature an island holds: the listed number is for an island as big as home; smaller islands get fewer (at least one), so a tiny islet is not crammed
-    if (i === 0) return n; const is = this.islands[i]; return Math.max(1, Math.round(n * Math.min(1, (is.r / R) * (is.r / R) * 1.3)));
+    if (i === 0) return n; return Math.max(1, Math.round(n * islandFull(this.islands[i])));   // (the big islands of map version 3 hold up to 2.5 times as much)
   }
   refreshActive(P, dt) {   // which islands have a player close enough to need their animals; everything on the others is removed (and made again when someone comes back)
     if ((this.actT = (this.actT || 0) - dt) > 0) return; this.actT = 1;
@@ -1285,7 +1404,7 @@ class Room {
       for (let i = 0; i < this.islands.length; i++) {
         const is = this.islands[i]; if (!(this.act && this.act.has(i))) continue; const firstM = !this.popM.has(i); this.popM.add(i);
         for (const key in MOBS) {
-          const M = MOBS[key], want = i === 0 ? M.n[0] : hasBiome(is, M.b) && (M.b !== 'l' || is.b === 'l') ? this.scaleN(i, M.n[1]) : 0; if (!want) continue;
+          const M = MOBS[key], want = i === 0 ? M.n[0] : hasBiome(is, M.b) && (M.b !== 'l' || is.b === 'l') ? this.scaleN(i, M.n[1] * (is.b === 'f' ? 2 : 1)) : 0; if (!want) continue;
           let have = this.wolves.filter(w => w.isl === i && w.sp === key).length;
           for (let k = 0; k < (firstM ? want : 1) && have < want; k++) {
             let q = null;
@@ -1370,12 +1489,80 @@ class Room {
   killRabbit(b) {   // one hit: 1-2 meat scraps, and a 10% chance of a lucky rabbit's foot
     b.hp = 0; const n = 1, drops = [];   // passive creatures drop exactly one meat
     for (let i = 0; i < n; i++) drops.push({ k: 'n' });
-    if ((b.crit || 'rabbit') === 'rabbit' && Math.random() < RAB.foot) drops.push({ k: 'q', food: 'foot' });
+    if ((b.crit || 'rabbit') === 'rabbit' && Math.random() < RAB.foot) drops.push({ k: 'F' });   // (the foot goes into the bag, not an item slot)
     if (b.crit === 'sal' && Math.random() < 0.25) drops.push({ k: 'o' });   // a salamander sometimes leaves a bit of gold ore
     for (const q of drops) { const a = Math.random() * 6.283, d = 8 + Math.random() * 18; q.x = b.x + Math.cos(a) * d; q.y = b.y + Math.sin(a) * d; q.t = 0.15; this.pend.push(q); }
   }
+  // ---- daily quests: three a day, the same for everyone (public/quests.js). Progress is kept in the profile ----
+  questTurn(p) {   // a new day: new quests
+    const pf = p.prof, day = today(); if (!pf.q || typeof pf.q !== 'object' || !Array.isArray(pf.q.n)) pf.q = { day: '', n: [0, 0, 0], s: 0 };
+    if (pf.q.day === day) return; pf.q = { day, n: [0, 0, 0], s: 0 }; dirty = true; send(p.ws, { t: 'qp', day, q: pf.q });
+  }
+  did(p, what, n = 1) {   // something was done that may count towards a quest; a finished one is paid out
+    if (!p || !p.prof) return; this.questTurn(p);
+    const q = p.prof.q, list = QC.questsOf(q.day); let ch = false;
+    for (let i = 0; i < list.length; i++) {
+      const d = list[i]; if (d.count !== what || q.n[i] >= d.n) continue;
+      q.n[i] = Math.min(d.n, (q.n[i] || 0) + n); ch = true;
+      if (q.n[i] >= d.n) { p.prof.d += d.gems; p.runBy = p.runBy || {}; p.runBy.quest = (p.runBy.quest || 0) + d.gems; send(p.ws, { t: 'quest', i, text: d.text, gems: d.gems, d: p.prof.d }); }
+    }
+    if (ch) { dirty = true; send(p.ws, { t: 'qp', day: q.day, q }); }
+  }
+  pickRes(p, aim) {   // what ACT works on: the nearest tree, rock or bush; with aim, only what is that way (within 60 degrees), the straightest first
+    let best = null, bd = 55;
+    for (const r of this.res) if (r.hp > 0 && Math.abs(r.x - p.x) < 56 && Math.abs(r.y - p.y) < 56) {
+      let dd = dist(p, r);
+      if (aim !== null) { let off = Math.atan2(r.y - p.y, r.x - p.x) - aim; off = Math.abs(Math.atan2(Math.sin(off), Math.cos(off))); if (dd >= 55 || off > Math.PI / 3) continue; dd *= 0.4 + off; }
+      if (dd < bd) { bd = dd; best = r; }
+    }
+    return best;
+  }
+  // ---- the turrets you build: a gun with a long range, or a flame close by ----
+  turFoe(m, wolf) { return m.hp > 0 && (wolf ? m.st === 1 && !m.air : m.k !== 2); }   // night creatures and raiders, and animals that are attacking (never the Charger)
+  stepTurret(st, P, dt) {
+    const fire = st.k === 'flame';
+    st.cd = (st.cd || 0) - dt; st.fr = Math.max(0, (st.fr || 0) - dt);
+    if (st.cd > 0) return;
+    let best = null, bd = fire ? 170 : 420;
+    for (const a of this.aliens) if (this.turFoe(a, 0)) { const d = Math.hypot(a.x - st.x, a.y - st.y); if (d < bd) { bd = d; best = a; } }
+    for (const w of this.wolves) if (this.turFoe(w, 1)) { const d = Math.hypot(w.x - st.x, w.y - st.y); if (d < bd) { bd = d; best = w; } }
+    if (!best) { st.cd = 0.1; return; }
+    st.ang = Math.atan2(best.y - st.y, best.x - st.x);
+    let owner = null, od = 1e9; for (const p of P) { const d = Math.hypot(p.x - st.x, p.y - st.y); if (d < od) { od = d; owner = p; } }   // whoever is nearest is paid for it
+    if (!fire) {
+      st.cd = 0.7; st.fr = 0.12;
+      this.bullets.push({ id: this.nid++, x: st.x, y: st.y, vx: Math.cos(st.ang) * 800, vy: Math.sin(st.ang) * 800, dmg: 12, ttl: 0.65, owner: owner ? owner.id : 0, kind: 2 });
+      return;
+    }
+    st.cd = 0.25; st.fr = 0.4;
+    const inCone = m => { if (Math.hypot(m.x - st.x, m.y - st.y) > 190) return false; let da = Math.atan2(m.y - st.y, m.x - st.x) - st.ang; da = Math.atan2(Math.sin(da), Math.cos(da)); return Math.abs(da) <= 0.45; };
+    for (const a of this.aliens) if (this.turFoe(a, 0) && inCone(a)) { a.hp -= 8; if (owner) this.killCredit(owner, a); }
+    for (const w of this.wolves) if (this.turFoe(w, 1) && inCone(w)) { w.hp -= 8; if (owner) this.killCredit(owner, w); }
+  }
+  // ---- aiming a gun: AIM raises it and it fires after RC.AIM_SEC. A tap is enough; held, it keeps firing until it has to reload ----
+  gunAim(p) {   // where the gun points: where AIM was dragged, else at the nearest enemy ahead
+    if (p.ddOn) return p.dd;
+    let ang = p.fa, bd = 700;
+    for (const t of [...this.aliens, ...(this.wolves || []), ...(this.rabbits || [])]) if (t.hp > 0 && t.k !== 2 && !t.air) { const dd = dist(p, t); let da = Math.atan2(t.y - p.y, t.x - p.x) - p.fa; da = Math.atan2(Math.sin(da), Math.cos(da)); if (dd < bd && Math.abs(da) < 1.0) { bd = dd; ang = Math.atan2(t.y - p.y, t.x - p.x); } }
+    return ang;
+  }
+  stepAim(p, g, dt, fishing) {
+    const i = p.inp;
+    if (p.reload || fishing) { p.aim = 0; p.tf = 0; return; }   // lowered: aiming starts again
+    if (i.hit) {
+      if ((p[g === 'rifle' ? 'magR' : 'magP'] || 0) <= 0) { if (p.hitcd <= 0) this.gunReady(p); return; }
+      if (p.aim <= 0) p.tf = 1;   // the shot of this press comes even once AIM is let go
+      p.ddOn = i.am ? 1 : 0; p.dd = i.am ? i.aim : 0;
+    } else if (!p.tf) { p.aim = 0; return; }
+    p.aim += dt; p.gd = this.gunAim(p);
+    if (p.aim < RC.AIM_SEC || p.hitcd > 0) return;
+    p.tf = 0;
+    if (!this.gunReady(p)) return;
+    const gun = RC.GUNS[g], B = p.buff; p.hitcd = gun.cd;
+    p.sw = (p.sw + 1) & 255; p.swk = 3; p.swa = p.gd; this.shoot(p, p.gd, gun.dmg * (B.rage > 0 || B.power > 0 ? 2 : 1), gun.speed, gun.ttl, 3); this.gunFired(p);
+  }
   ph() { return this.c < DAY ? 0 : this.c < DAY + DUSK ? 1 : 2; }
-  awayEntry(p) { return { t: Date.now(), s: { wood: p.wood, stone: p.stone, food: p.food, scrap: p.scrap, meat: p.meat, gold: p.gold, pelt: p.pelt, apelt: p.apelt, fish1: p.fish1, fish2: p.fish2, fish3: p.fish3, abilOn: p.abilOn, gear: p.gear, buff: p.buff, slots: p.slots, cls: p.cls, down: p.down, hp: p.hp, x: p.x, y: p.y, bt: p.boat || 0, wpn: p.wpn, magP: p.magP, magR: p.magR, ammoP: p.ammoP, ammoR: p.ammoR } }; }
+  awayEntry(p) { return { t: Date.now(), s: { wood: p.wood, stone: p.stone, food: p.food, scrap: p.scrap, meat: p.meat, gold: p.gold, pelt: p.pelt, apelt: p.apelt, fish1: p.fish1, fish2: p.fish2, fish3: p.fish3, foot: p.foot || 0, since: p.since || 1, abilOn: p.abilOn, gear: p.gear, buff: p.buff, slots: p.slots, cls: p.cls, down: p.down, hp: p.hp, x: p.x, y: p.y, bt: p.boat || 0, wpn: p.wpn, magP: p.magP, magR: p.magR, ammoP: p.ammoP, ammoR: p.ammoR } }; }
   // guns: the pistol holds 6 rounds and the rifle 1; when the magazine is empty (or you press V) the gun reloads from your reserve rounds, which takes a moment (the rifle a long one)
   gunReady(p) {   // may the selected gun fire right now? (if not, it starts reloading / tells you)
     const g = this.gunOf(p); if (!g || p.reload) return false;
@@ -1410,7 +1597,7 @@ class Room {
   }
   snapshot() {   // everything needed to rebuild this room after a server restart; connected players are saved as 'away' so they get their character back when they reconnect
     const away = [...this.away]; for (const p of this.players.values()) if (p.email) away.push([p.email, this.awayEntry(p)]);
-    return { code: this.code, c: this.c, night: this.night, fire: this.fire, aliens: this.aliens, res: this.res, islands: this.islands, isv: ISL_VER, mv: this.mv, camps: this.camps, tgone: this.tgone || [], lootOpen: this.loot.filter(l => l.open).map(l => l.id), boats: this.boats.map(b => ({ id: b.id, type: b.type || 'boat', x: b.x, y: b.y, ang: b.ang, life: b.life == null ? undefined : Math.round(b.life) })), scrapFound: this.scrapFound, drops: this.drops, pend: this.pend, struct: this.struct.filter(s => s.k !== 'cwall' && !s.cab), chargerNight: this.chargerNight, raidNight: this.raidNight, islNight: this.islNight, nid: this.nid, wolves: this.wolves || [], rabbits: this.rabbits || [], pools: this.pools || [], away };
+    return { code: this.code, c: this.c, night: this.night, fire: this.fire, aliens: this.aliens, res: this.res, islands: this.islands, isv: ISL_VER, mv: this.mv, vLast: this.vLast || 0, gas: 1, camps: this.camps, tgone: this.tgone || [], lootOpen: this.loot.filter(l => l.open).map(l => l.id), boats: this.boats.map(b => ({ id: b.id, type: b.type || 'boat', x: b.x, y: b.y, ang: b.ang, life: b.life == null ? undefined : Math.round(b.life) })), scrapFound: this.scrapFound, drops: this.drops, pend: this.pend, struct: this.struct.filter(s => s.k !== 'cwall' && !s.cab), chargerNight: this.chargerNight, raidNight: this.raidNight, islNight: this.islNight, nid: this.nid, wolves: this.wolves || [], rabbits: this.rabbits || [], pools: this.pools || [], away };
   }
   saveBlob() {   // everything about this game, compactly: island resources are re-made from the room code, so only home's resources and the changed island ones are stored
     const o = this.snapshot(); delete o.islands;
@@ -1439,7 +1626,7 @@ class Room {
   }
   static restore(o) {
     const r = new Room(o.code, o.mv || 1), genIsl = r.islands, genExtra = r.res.filter(x => x.isl > 0), fresh = r.res;
-    Object.assign(r, { c: o.c, night: o.night, fire: o.fire, aliens: o.aliens || [], res: o.res, drops: (o.drops || []).filter(d => d.k !== 'q' || RC.ITEM_BY[d.food]), pend: o.pend || [], struct: o.struct || [], chargerNight: o.chargerNight || 0, raidNight: o.raidNight || 0, islNight: o.islNight || {}, nid: o.nid || 1, over: 0, emptyFor: 0,
+    Object.assign(r, { c: o.c, night: o.night, fire: o.fire, aliens: o.aliens || [], res: o.res, drops: (o.drops || []).map(d => d.k === 'q' && d.food === 'foot' ? { id: d.id, k: 'F', x: d.x, y: d.y, ttl: d.ttl } : d).filter(d => d.k !== 'q' || RC.ITEM_BY[d.food]), pend: (o.pend || []).filter(d => d.k !== 'q' || RC.ITEM_BY[d.food]), vLast: o.vLast | 0, struct: (o.struct || []).filter(st => STRUCT[st.k] || st.k === 'cwall'), chargerNight: o.chargerNight || 0, raidNight: o.raidNight || 0, islNight: o.islNight || {}, nid: o.nid || 1, over: 0, emptyFor: 0,
       wolves: (o.wolves || []).map(w => Object.assign({ st: 0, tg: 0, cd: 0, wt: 0, wa: 0, bite: 0, t: 0 }, w)), rabbits: (o.rabbits || []).map(w => Object.assign({ wt: 0, wa: 0, run: 0, sit: 1, side: 1 }, w)), pools: o.pools || [], wolfFull: o.wolves ? 1 : 0, rabFull: o.rabbits ? 1 : 0 });
     if (o.islands) { r.islands = o.islands; r.boats = (o.boats || []).map(b => ({ id: b.id, type: b.type || 'boat', x: b.x, y: b.y, ang: b.ang, life: b.life, riders: [], drv: 0 })); r.scrapFound = !!o.scrapFound; }
     else { r.islands = genIsl; r.res = o.res.concat(genExtra); }   // rooms saved before the islands existed get the archipelago added
@@ -1454,18 +1641,19 @@ class Room {
     if (o.islands && o.isv === ISL_VER) { r.camps = o.camps || []; const op = new Set(o.lootOpen || []); for (const l of r.loot) if (op.has(l.id)) l.open = 1; r.tgone = (o.tgone || []).slice(); const tg = new Set(r.tgone); for (const l of r.loot) { if (tg.has(l.id)) { l.trader = 0; l.tw = 0; } else if (l.tw && tg.has(l.tw)) l.tw = 0; } }
     { let nb = 0; r.res = r.res.filter(x => x.k !== 'b' || x.isl > 0 || ++nb <= BUSHES); }
     r.clearCabinRes(); r.addCabinWalls();   // rooms saved before the bush cut lose their extra bushes (done before anyone joins, so client indexes stay aligned)
+    if (!o.gas) for (const g of gasSpots(o.code, r.cabins || [])) r.drops.push({ id: r.nid++, k: 'q', x: g[0], y: g[1], ttl: 1e9, food: 'gas' });   // a game saved before there were gas canisters gets the ones standing in its cabins now
     const now = Date.now(); r.away = new Map((o.away || []).map(([e, v]) => [e, { t: now, s: v.s }]));   // the reconnect window starts from the restart
     return r;
   }
   add(ws, name, cls, pf, email) {
     this.rForce = 1;   // the next snapshot carries the full resource state for the newcomer
-    const p = { needR: 1, id: this.nid++, ws, name, cls, prof: pf, gear: {}, buff: { speed: 0, regen: 0, dmg: 0 }, actPrev: 0, fa: 0, sw: 0, swk: 0, swa: 0, wood: parseInt(process.env.START_WOOD) || 0, stone: parseInt(process.env.START_STONE) || 0, food: parseInt(process.env.START_FOOD) || 0, scrap: parseInt(process.env.START_SCRAP) || 0, meat: parseInt(process.env.START_MEAT) || 0, gold: 0, pelt: 0, apelt: 0, fish1: 0, fish2: 0, fish3: 0, slots: [], abilCd: 0, sta: STA.max, staCd: 0, tired: 0, actcd: 0, hitcd: 0, eat: 0, inp: { dx: 0, dy: 0, act: 0, hit: 0 } };
+    const p = { needR: 1, id: this.nid++, ws, name, cls, prof: pf, gear: {}, buff: { speed: 0, regen: 0, dmg: 0 }, actPrev: 0, fa: 0, sw: 0, swk: 0, swa: 0, wood: parseInt(process.env.START_WOOD) || 0, stone: parseInt(process.env.START_STONE) || 0, food: parseInt(process.env.START_FOOD) || 0, scrap: parseInt(process.env.START_SCRAP) || 0, meat: parseInt(process.env.START_MEAT) || 0, gold: 0, pelt: 0, apelt: 0, fish1: 0, fish2: 0, fish3: 0, slots: [], abilCd: 0, sta: STA.max, staCd: 0, tired: 0, actcd: 0, hitcd: 0, eat: 0, inp: { dx: 0, dy: 0, act: 0, hit: 0 }, foot: 0, aim: 0, gd: 0, tf: 0, dd: 0, ddOn: 0, since: this.night || 1 };   // since: the run pays for the days survived since you came into it
     p.email = email; p.inf = INFINITE.has(email); this.respawn(p);
     if (process.env.START_GUNS) { p.gear.pistol = p.gear.rifle = true; p.magP = 6; p.magR = 1; p.ammoP = 30; p.ammoR = 10; p.wpn = 'pistol'; }   // (test hook)
     if (process.env.START_ABIL) p.abilOn = 1;   // (test hook: the ability starts unlocked)
     const a = email && this.away.get(email); this.away.delete(email);
     if (a && Date.now() - a.t <= ROOM_IDLE_SEC * 1000) {   // welcome back: same stuff, same spot (a downed player just respawns)
-      const o = a.s; p.wood = o.wood; p.stone = o.stone; p.food = o.food; p.scrap = o.scrap; p.meat = o.meat || 0; p.gold = o.gold || 0; p.pelt = o.pelt || 0; p.apelt = o.apelt || 0; p.fish1 = o.fish1 || 0; p.fish2 = o.fish2 || 0; p.fish3 = o.fish3 || 0; p.abilOn = o.abilOn ? 1 : 0; p.gear = o.gear; p.buff = o.buff; p.slots = (o.slots || []).filter(id => RC.ITEM_BY[id]).slice(0, 7);
+      const o = a.s; p.wood = o.wood; p.stone = o.stone; p.food = o.food; p.scrap = o.scrap; p.meat = o.meat || 0; p.gold = o.gold || 0; p.pelt = o.pelt || 0; p.apelt = o.apelt || 0; p.fish1 = o.fish1 || 0; p.fish2 = o.fish2 || 0; p.fish3 = o.fish3 || 0; p.since = Math.max(1, Math.min(this.night, o.since | 0 || 1)); p.foot = Math.min(BAG_MAX, (o.foot | 0) + (o.slots || []).filter(id => id === 'foot').length); /* (the rabbit's foot used to sit in an item slot) */ p.abilOn = o.abilOn ? 1 : 0; p.gear = o.gear; p.buff = o.buff; p.slots = (o.slots || []).filter(id => RC.ITEM_BY[id]).slice(0, 7);
       if (o.cls === cls && !o.down) {
         p.hp = Math.min(p.mhp, o.hp); p.x = o.x; p.y = o.y; p.wpn = o.wpn || 'melee'; p.magP = o.magP || 0; p.magR = o.magR || 0; p.ammoP = o.ammoP || 0; p.ammoR = o.ammoR || 0;
         const bt = o.bt && this.boats.find(x => x.id === o.bt && !x.gone);   // left while sailing: you come back aboard the same boat, still on the water
@@ -1489,12 +1677,12 @@ class Room {
     if (this.c >= CYC) {
       this.c -= CYC; this.night++;
       for (const st of this.struct) if (st.cab && st.k === 'gate' && st.hp < st.mhp) { st.hp = st.mhp; if (st.broken) { st.broken = 0; st.open = 0; } }   // morning: cabin doors are mended (broken ones shut again)
-      for (const p of P) if (p.prof) { p.prof.n++; p.prof.bn = Math.max(p.prof.bn || 0, this.night - 1); dirty = true; gainXp(p, 40 + 8 * (this.night - 1)); }   // diamonds are paid when the run ends, not per night; XP for the night survived; bn = best nights survived in one run
+      for (const p of P) if (p.prof) { p.prof.n++; p.prof.bn = Math.max(p.prof.bn || 0, this.night - 1); dirty = true; gainXp(p, 40 + 8 * (this.night - 1)); if (!p.down) this.did(p, 'night'); }   // diamonds are paid when the run ends, not per night; XP for the night survived; bn = best nights survived in one run
     }
     const ph = this.ph(), f = this.fire, maxF = RC.fuelMax(f.lvl);
     let burn = 1; for (const p of P) if (!p.down) burn = Math.min(burn, GC.BY[p.cls].burn);
     burn *= Math.min(2, 1 + 0.03 * Math.max(0, this.night - 1));   // fires burn a little faster every night (+3% per night, up to double)
-    f.fuel = Math.max(0, f.fuel - (ph === 0 ? 0.4 : 1) * burn * (f.slow > 0 ? 0.5 : 1) * dt); f.slow = Math.max(0, (f.slow || 0) - dt);
+    f.fuel = Math.max(0, f.fuel - (ph === 0 ? 0.4 : 1) * burn * (f.slow > 0 ? 0.5 : 1) * (f.gas > 0 ? 0.75 : 1) * dt); f.slow = Math.max(0, (f.slow || 0) - dt); f.gas = Math.max(0, (f.gas || 0) - dt);   // (gas: a quarter slower)
     const fr = f.fuel > 0 ? RC.camp(f.lvl) : 0;
 
     const FR = this.fires();   // nothing grows back inside a campfire's ring (home or any camp)
@@ -1504,17 +1692,20 @@ class Room {
       r.hp = r.mhp;
     } }
     for (const p of P) p.rv = 0;
-    this.tickBoats(dt); this.stepSharks(dt); this.stepBattle(P, dt);
-    for (const c of this.camps) c.fuel = Math.max(0, c.fuel - (ph === 0 ? 0.4 : 1) * burn * (c.slow > 0 ? 0.5 : 1) * dt), c.slow = Math.max(0, (c.slow || 0) - dt);
+    this.tickBoats(dt); this.stepSharks(dt); this.stepBattle(P, dt); for (const st of this.struct) if (TUR(st.k)) this.stepTurret(st, P, dt);
+    for (const c of this.camps) c.fuel = Math.max(0, c.fuel - (ph === 0 ? 0.4 : 1) * burn * (c.slow > 0 ? 0.5 : 1) * (c.gas > 0 ? 0.75 : 1) * dt), c.slow = Math.max(0, (c.slow || 0) - dt), c.gas = Math.max(0, (c.gas || 0) - dt);
 
     for (const p of P) {
-      if (p.down) continue;
+      if (p.down) { p.aim = 0; p.tf = 0; continue; }
       if (p.inpAt && Date.now() - p.inpAt > 400) p.inp = { dx: 0, dy: 0, act: 0, hit: 0, rn: 0 };   // client stopped sending (frozen/backgrounded tab): never keep walking
       const c = GC.BY[p.cls], i = p.inp;
       p.actcd -= dt; p.hitcd -= dt; p.abilCd = Math.max(0, (p.abilCd || 0) - dt);
       const B = p.buff; for (const k in B) if (B[k] > 0) B[k] = Math.max(0, B[k] - dt);
       const actEdge = i.act && !p.actPrev; p.actPrev = i.act;
       if (p.boat) {   // aboard a boat: the boat carries you; ACT gets you out near land. Passengers (not the captain) can shoot projectiles with ATTACK
+        p.aim = 0; p.tf = 0;
+        p.staCd -= dt; if (p.staCd <= 0) p.sta = Math.min(p.smax || STA.max, p.sta + STA.regen * dt);   // stamina comes back while you sail
+        if (p.tired && p.sta >= STA.resume * (p.smax || STA.max) / STA.max) p.tired = 0;
         if (actEdge) { const q = p.gear.rod && (!p.fishing || Date.now() - p.fishing.t > 40000) && this.poolNear(p); if (q) { p.fishing = { id: q.id, t: Date.now() }; send(p.ws, { t: 'fishgame', id: q.id, kind: q.kind }); } else this.exitBoat(p); }   // ACT next to a fish pool fishes from the boat; otherwise it gets you out
         { const mate = P.find(q => q.down && q !== p && Math.hypot(q.x - p.x, q.y - p.y) < 110);   // revive someone floating in the water from the boat
           if (mate && i.act && Math.hypot(i.dx, i.dy) <= 0.1) { mate.rev += dt * c.rev; mate.rv = 1; } }
@@ -1540,7 +1731,7 @@ class Room {
       // running: the further the stick is pushed past the walk ring, the faster (up to 1.7x); it costs stamina, and a winded player can only walk
       let rn = m > 0.1 ? Math.max(0, Math.min(1, +i.rn || 0)) : 0; if (p.tired) rn = 0;
       if (rn > 0 && p.sta > 0) {
-        p.sta = Math.max(0, p.sta - STA.drain * rn * dt); p.staCd = STA.delay; spd *= 1 + (STA.sprint - 1) * rn;
+        p.sta = Math.max(0, p.sta - STA.drain * rn * dt); p.staCd = STA.delay; spd *= (1 + (STA.sprint - 1) * rn) * (p.gear.bt ? 1 + 0.25 * rn : 1);   // (Rabbit Boots: you run 25% faster)
         if (p.sta <= 0) { p.tired = 1; p.staCd = STA.tiredDelay; }
       } else {
         p.staCd -= dt; if (p.staCd <= 0) { const SF = this.litAt(p.x, p.y); p.sta = Math.min(p.smax || STA.max, p.sta + STA.regen * (SF ? 10 * (1 + 0.05 * (SF.f.lvl - 1)) : 1) * dt); }   // inside a lit fire's ring stamina refills 10x as fast (and +5% more per fire level above 1)
@@ -1550,6 +1741,7 @@ class Room {
       if (p.kb) { p.kb.t += dt; const u = p.kb.t / CHARGER.stunSec; if (u >= 1) p.kb = null; else { const v = p.kb.v0 * (1 - u) * (1 - u); shove(this.struct, p, p.kb.dx * v * dt, p.kb.dy * v * dt, 14); flying = true; } }   // knocked back: no steering until it wears off
       if (!flying) { p.x += dx * spd * dt; p.y += dy * spd * dt; } if (m > 0.1) p.fa = Math.atan2(dy, dx);
       if (i.am) p.fa = i.aim;   // aiming (mouse cursor / aim stick): you face where you aim, whichever way you walk
+      else if (p.tf && p.ddOn) p.fa = p.dd;   // (a shot that is still to come keeps the direction it was dragged to)
       for (const st of this.struct) { if (st.k === 'trap' || st.k === 'spike' || (st.k === 'gate' && st.open) || farSolid(st, p.x, p.y)) continue; const [qx, qy, qr] = solidPt(st, p.x, p.y), sd = Math.hypot(p.x - qx, p.y - qy), mn = qr + 14; if (sd < mn && sd > 0.01) { p.x = qx + (p.x - qx) / sd * mn; p.y = qy + (p.y - qy) / sd * mn; } }
       { const g = this.resGrid(), cx = Math.floor(p.x / 200), cy = Math.floor(p.y / 200);   // trunks and boulders are obstacles
         for (let ax = -1; ax <= 1; ax++) for (let ay = -1; ay <= 1; ay++) { const arr = g.get((cx + ax) * 100003 + cy + ay); if (!arr) continue;
@@ -1568,17 +1760,17 @@ class Room {
         else if (actEdge && this.gateNear(p)) { const g = this.gateNear(p); if (g.broken) send(p.ws, { t: 'toast', msg: 'This door is smashed - it will be mended by morning.' }); else g.open = g.open ? 0 : 1; p.actcd = 0.3; }
         else if (actEdge && this.lootNear(p, 'trader')) { const l = this.lootNear(p, 'trader'); send(p.ws, { t: 'open', what: 'trader', id: l.id, ty: l.trader }); }
         else if (p.actcd <= 0) {
-          const FF = this.fireNear(p, 80);
+          const aimed = i.aa ? this.pickRes(p, i.aaim) : null;   // ACT dragged towards something: work on that (not on the fire or a station)
+          const FF = aimed ? null : this.fireNear(p, 80);
           let stn = null, sd = 1e9; for (const st of this.struct) { if (st.k !== 'bench' && st.k !== 'chest' && st.k !== 'pot' && st.k !== 'smelter') continue; const dd = Math.hypot(p.x - st.x, p.y - st.y); if (dd < st.r + REACH && dd < sd) { sd = dd; stn = st; } }   // the nearest station in reach
-          if (stn && FF && Math.hypot(p.x - FF.x, p.y - FF.y) < sd) stn = null;   // the fire is closer than the station: ACT feeds the fire
+          if (aimed || (stn && FF && Math.hypot(p.x - FF.x, p.y - FF.y) < sd)) stn = null;   // the fire is closer than the station: ACT feeds the fire
           if (stn) { if (actEdge) { p.actcd = 0.4; send(p.ws, { t: 'open', what: stn.k, id: stn.id }); } }   // every station opens its menu; the smelter only starts when you put rocks in
           else if (FF) {   // the main fire or any campfire: wood refuels it, stone (gold from level 10) levels it up
             const ff = FF.f, mxF = RC.fuelMax(ff.lvl), per = 15 * c.feed, need = mxF - ff.fuel;
-            if (p.wood > 0 && need > per * 0.5) { const n = Math.min(p.wood, 5, Math.ceil(need / per)); ff.fuel = Math.min(mxF, ff.fuel + n * per); p.wood -= n; p.actcd = 0.3; }   // only as much wood as the gauge needs, and at most 5 per press
-            else if (ff.lvl < RC.FIRE_MAX && p[RC.fireUp(ff.lvl)[0]] >= RC.fireUp(ff.lvl)[1]) { const [uk, un] = RC.fireUp(ff.lvl); p[uk] -= un; ff.lvl++; p.actcd = 0.5; }                                                          // gauge full: level the fire up with stone
+            if (p.wood > 0 && need > per * 0.5) { const n = Math.min(p.wood, 5, Math.ceil(need / per)); ff.fuel = Math.min(mxF, ff.fuel + n * per); p.wood -= n; p.actcd = 0.3; this.did(p, 'feed'); }   // only as much wood as the gauge needs, and at most 5 per press
+            else if (ff.lvl < RC.FIRE_MAX && p[RC.fireUp(ff.lvl)[0]] >= RC.fireUp(ff.lvl)[1]) { const [uk, un] = RC.fireUp(ff.lvl); p[uk] -= un; ff.lvl++; p.actcd = 0.5; this.did(p, 'level'); }                                                          // gauge full: level the fire up with stone
           } else {
-            let best = null, bd = 55;
-            for (const r of this.res) if (r.hp > 0) { const dd = dist(p, r); if (dd < bd) { bd = dd; best = r; } }
+            const best = i.aa ? aimed : this.pickRes(p, null);
             if (best && !this.spendSta(p, best.k === 'b' ? STA.bush : STA.swing)) { p.actcd = 0.3; this.winded(p); }
             else if (best) {
               p.actcd = 0.55; p.sw = (p.sw + 1) & 255; p.swk = WOODY(best.k) ? 1 : ROCKY(best.k) ? 2 : 3; p.swa = Math.atan2(best.y - p.y, best.x - p.x);
@@ -1599,14 +1791,9 @@ class Room {
         }
       }
       const fishingNow = p.fishing && Date.now() - p.fishing.t < 40000;   // no swinging while the fishing minigame is up
-      if (i.hit && fishingNow) { }
+      const gk0 = p.boat ? null : this.gunOf(p); if (gk0) this.stepAim(p, gk0, dt, !!fishingNow);   // a gun: AIM raises it, and it fires after RC.AIM_SEC
+      if (gk0 || (i.hit && fishingNow)) { }
       
-      else if (i.hit && p.hitcd <= 0 && !p.boat && this.gunOf(p) && !this.gunReady(p)) { /* reloading or empty: no shot, no swing */ }
-      else if (i.hit && p.hitcd <= 0 && !p.boat && this.gunOf(p)) {   // guns: ATTACK fires a bullet (auto-aimed at the nearest target in front)
-        const g = RC.GUNS[this.gunOf(p)]; p.hitcd = g.cd; let ang = p.fa, bd = 700;
-        if (!i.am) for (const t of [...this.aliens, ...(this.wolves || []), ...(this.rabbits || [])]) if (t.hp > 0 && t.k !== 2 && !t.air) { const dd = dist(p, t); let da = Math.atan2(t.y - p.y, t.x - p.x) - p.fa; da = Math.atan2(Math.sin(da), Math.cos(da)); if (dd < bd && Math.abs(da) < 1.0) { bd = dd; ang = Math.atan2(t.y - p.y, t.x - p.x); } }
-        p.sw = (p.sw + 1) & 255; p.swk = 3; p.swa = ang; this.shoot(p, ang, g.dmg * (B.rage > 0 || B.power > 0 ? 2 : 1), g.speed, g.ttl, 3); this.gunFired(p);
-      }
       else if (i.hit && p.hitcd <= 0) {
         p.hitcd = c.cd * (B.flurry > 0 ? 0.5 : 1);
         // with the spear it is a poke: anything up close as usual, plus a long reach straight ahead (within ~35 degrees of where you face)
@@ -1634,7 +1821,7 @@ class Room {
     }
     for (const p of P) if (p.down) {
       if (!p.rv) p.rev = Math.max(0, p.rev - REVIVE.decay * dt);
-      if (p.rev >= REVIVE.sec) { p.down = 0; p.rev = 0; p.hp = p.mhp * REVIVE.hp; if (this.landAt(p.x, p.y) < 0) { p.sea = 0; const bn = this.boatNear(p); if (bn) this.enterBoat(p, bn); } }   // revived in the water: climb aboard the boat that reached you
+      if (p.rev >= REVIVE.sec) { p.down = 0; p.rev = 0; p.hp = p.mhp * REVIVE.hp; send(p.ws, { t: 'revived' }); if (this.landAt(p.x, p.y) < 0) { p.sea = 0; const bn = this.boatNear(p); if (bn) this.enterBoat(p, bn); } }   // revived in the water: climb aboard the boat that reached you
     }
 
     // smelters: one scrap per SMELT.time seconds, then it hops out onto the ground
@@ -1653,10 +1840,10 @@ class Room {
     }
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i]; d.ttl -= dt; let taken = false;
-      if (d.ttl > 0) for (const p of P) if (!p.down && dist(p, d) < 30) { if (d.k === 'q') { if (p.slots.length >= slotCap(p, this) || (d.food === 'foot' && p.slots.includes('foot'))) continue; p.slots.push(d.food); taken = true; break; }   // cooked food needs a free slot; with all 3 full it stays on the floor
-        const bk = { w: 'wood', s: 'stone', f: 'food', n: 'meat', o: 'gold', h: 'pelt', H: 'apelt' }[d.k] || (d.k === 'd' ? '' : 'scrap');
+      if (d.ttl > 0) for (const p of P) if (!p.down && dist(p, d) < 30) { if (d.k === 'q') { if (p.slots.length >= slotCap(p, this)) continue; p.slots.push(d.food); taken = true; break; }   // cooked food needs a free slot; with all 3 full it stays on the floor
+        const bk = { w: 'wood', s: 'stone', f: 'food', n: 'meat', o: 'gold', h: 'pelt', H: 'apelt', F: 'foot' }[d.k] || (d.k === 'd' ? '' : 'scrap');
         if (bk && (p[bk] || 0) >= BAG_MAX) continue;   // that stack is full (99): it stays on the floor until it times out
-        if (d.k === 'w') p.wood++; else if (d.k === 's') p.stone++; else if (d.k === 'f') p.food++; else if (d.k === 'd') award(p, 1, 'drop'); else if (d.k === 'n') p.meat++; else if (d.k === 'o') p.gold++; else if (d.k === 'h') p.pelt++; else if (d.k === 'H') p.apelt++; else { p.scrap++; this.scrapFound = true; } taken = true; break; }
+        if (d.k === 'w') p.wood++; else if (d.k === 's') p.stone++; else if (d.k === 'f') p.food++; else if (d.k === 'd') award(p, 1, 'drop'); else if (d.k === 'n') p.meat++; else if (d.k === 'o') p.gold++; else if (d.k === 'h') p.pelt++; else if (d.k === 'H') p.apelt++; else if (d.k === 'F') p.foot = (p.foot || 0) + 1; else { p.scrap++; this.scrapFound = true; } if (bk === 'wood' || bk === 'stone' || bk === 'food' || bk === 'scrap') this.did(p, bk); taken = true; break; }
       if (taken || d.ttl <= 0) this.drops.splice(i, 1);
     }
     for (const p of P) if (!p.inf) for (const k of BAG_KEYS) if (p[k] > BAG_MAX) p[k] = BAG_MAX;   // safety net: whatever path added items, a stack never stays above 99
@@ -1772,14 +1959,14 @@ class Room {
     const o = {
       t: 's', sv: SV, c: Math.round(this.c * 10) / 10, n: this.night, ph: this.ph(), o: this.over > 0 ? 1 : 0,
       f: [Math.round(f.fuel), RC.fuelMax(f.lvl), f.lvl, f.fuel > 0 ? RC.camp(f.lvl) : 0],
-      p: [...this.players.values()].map(p => [p.id, p.name, p.cls, Math.round(p.x), Math.round(p.y), Math.round(p.hp), p.mhp, p.wood, p.stone, p.food, p.down, Math.round(p.rev * 10) / 10, p.sw, p.swk, Math.round(p.swa * 100), p.scrap, Math.round(p.fa * 100), Math.round(p.sta), p.tired, p.slots, p.boat || 0, p.meat || 0, p.gold || 0, p.pelt || 0, slotCap(p, this), !p.abilOn ? 0 : p.abilCd > 0 ? Math.ceil(p.abilCd) + 1 : 1, p.apelt || 0, p.fish1 || 0, p.fish2 || 0, p.fish3 || 0, p.prof ? p.prof.bn || 0 : 0, lvOf(p), p.smax || STA.max, this.gunOf(p) === 'pistol' ? 1 : this.gunOf(p) === 'rifle' ? 2 : 0, (() => { const g = this.gunOf(p); return g === 'rifle' ? p.magR || 0 : g === 'pistol' ? p.magP || 0 : 0; })(), (() => { const g = this.gunOf(p); return g === 'rifle' ? p.ammoR || 0 : g === 'pistol' ? p.ammoP || 0 : 0; })(), p.reload ? Math.max(1, Math.round(p.reload.t / p.reload.dur * 100)) : 0]),
+      p: [...this.players.values()].map(p => [p.id, p.name, p.cls, Math.round(p.x), Math.round(p.y), Math.round(p.hp), p.mhp, p.wood, p.stone, p.food, p.down, Math.round(p.rev * 10) / 10, p.sw, p.swk, Math.round(p.swa * 100), p.scrap, Math.round(p.fa * 100), Math.round(p.sta), p.tired, p.slots, p.boat || 0, p.meat || 0, p.gold || 0, p.pelt || 0, slotCap(p, this), !p.abilOn ? 0 : p.abilCd > 0 ? Math.ceil(p.abilCd) + 1 : 1, p.apelt || 0, p.fish1 || 0, p.fish2 || 0, p.fish3 || 0, p.prof ? p.prof.bn || 0 : 0, lvOf(p), p.smax || STA.max, this.gunOf(p) === 'pistol' ? 1 : this.gunOf(p) === 'rifle' ? 2 : 0, (() => { const g = this.gunOf(p); return g === 'rifle' ? p.magR || 0 : g === 'pistol' ? p.magP || 0 : 0; })(), (() => { const g = this.gunOf(p); return g === 'rifle' ? p.ammoR || 0 : g === 'pistol' ? p.ammoP || 0 : 0; })(), p.reload ? Math.max(1, Math.round(p.reload.t / p.reload.dur * 100)) : 0, p.foot || 0, p.aim > 0 ? Math.max(1, Math.min(100, Math.round(p.aim / RC.AIM_SEC * 100))) : 0, Math.round((p.gd || 0) * 100), p.gear.bt ? 1 : 0]),   // [37] rabbit's feet, [38] how far the gun is aimed (%), [39] where to, [40] boots
       sk: (this.sharks || []).map(s => [s.id, Math.round(s.x), Math.round(s.y), Math.round(s.fa * 100), s.bite > 0 ? 1 : 0, s.out !== undefined ? 1 : 0]),
       fp: (this.pools || []).map(q => [q.id, q.x, q.y, q.kind, q.left]),
       bt: this.boats.map(b => [b.id, Math.round(b.x), Math.round(b.y), Math.round(b.ang * 100), b.riders.length, b.drv, b.type || 'boat', Math.round(100 * (b.life == null ? 1 : b.life / RC.BOATS[b.type || 'boat'].life)), b.storm || 0]).concat(this.vendor ? [[-this.vendor.id, Math.round(this.vendor.bx), Math.round(this.vendor.by), Math.round(this.vendor.ba * 100), 0, 0, 'boat', 100, 0]] : []), vd: this.vendor ? [this.vendor.id, this.vendor.type, Math.round(this.vendor.x), Math.round(this.vendor.y), this.vendor.st, Math.round(this.vendor.fa * 100), this.vendor.l.id] : undefined, sf: this.scrapFound ? 1 : 0,
       a: this.aliens.map(a => [a.id, Math.round(a.x), Math.round(a.y), Math.round(a.hp), a.mhp, a.k, a.fa === undefined ? null : Math.round(a.fa * 100), Math.ceil(a.trapT > 0 ? a.trapT : 0), a.aim > 0 ? Math.round(Math.min(1, a.aim / 1.5) * 100) : 0, a.spit ? 1 : 0]),
       wf: (this.wolves || []).map(w => [w.id, Math.round(w.x), Math.round(w.y), Math.round(w.fa * 100), Math.round(w.hp), w.mhp, w.st, w.bite > 0 ? 1 : 0, w.alpha || 0, w.big || 0, w.vul ? (w.air ? 1 : 2) : 0, w.sp ? MOBS[w.sp].idx : 0]),
       rb: this.rabbits.map(b => [b.id, Math.round(b.x), Math.round(b.y), Math.round(b.fa * 100), b.run ? 1 : b.sit ? 0 : 2, CRIT[b.crit || 'rabbit'].idx]),
-      cf: this.camps.map(c => [c.id, Math.round(c.x), Math.round(c.y), Math.round(c.fuel), RC.fuelMax(c.lvl), c.lvl, c.fuel > 0 ? RC.camp(c.lvl) : 0]),
+      cf: this.camps.map(c => [c.id, Math.round(c.x), Math.round(c.y), Math.round(c.fuel), RC.fuelMax(c.lvl), c.lvl, c.fuel > 0 ? RC.camp(c.lvl) : 0, c.gas > 0 ? 1 : 0]), fg: this.fire.gas > 0 ? 1 : 0,
       lo: this.loot.filter(l => l.open).map(l => l.id), tg: this.tgone || [],
       bl: this.bullets.map(b => [b.id, Math.round(b.x), Math.round(b.y), Math.round(Math.atan2(b.vy, b.vx) * 100), b.kind]),
       zn: this.zones.map(z => [z.id, Math.round(z.x), Math.round(z.y), z.r, z.k, Math.ceil(z.ttl)]),
@@ -1787,7 +1974,7 @@ class Room {
       ar: this.arrows.map(w => [w.id, Math.round(w.x), Math.round(w.y), Math.round(Math.atan2(w.vy, w.vx) * 100), w.fb ? 2 : w.slow ? 1 : 0]),
       rd: rd.length ? rd : undefined,
       dr: this.drops.map(d => [d.id, d.k, Math.round(d.x), Math.round(d.y), d.food]),
-      st: this.struct.filter(t => t.k !== 'cwall').map(t => [t.id, t.k, Math.round(t.x), Math.round(t.y), Math.round(t.hp), t.mhp, t.items ? [t.items.wood, t.items.stone, t.items.food, t.items.scrap] : t.smelt ? [t.smelt.q, Math.round(t.smelt.prog / RC.SMELT.time * 100) / 100] : 0, t.rot || 0, t.open ? 1 : 0, t.m || '']),
+      st: this.struct.filter(t => t.k !== 'cwall').map(t => [t.id, t.k, Math.round(t.x), Math.round(t.y), Math.round(t.hp), t.mhp, t.items ? [t.items.wood, t.items.stone, t.items.food, t.items.scrap] : t.smelt ? [t.smelt.q, Math.round(t.smelt.prog / RC.SMELT.time * 100) / 100] : 0, t.rot || 0, t.open ? 1 : 0, t.m || '', Math.round((t.ang || 0) * 100), t.fr > 0 ? 1 : 0]),
     };
     // each player only gets the creatures, fish pools and sharks near them (the whole map's worth was ~90 KB per snapshot); everything else is shared
     const NEAR = 1900, out = new Map();
@@ -1963,7 +2150,9 @@ wss.on('connection', ws => {
       try { room.useAbility(me); } catch (e) { console.error('ability error:', e && e.stack || e); }
     } else if (m.t === 'reload' && me) { if (!me.down) room.startReload(me);
     } else if (m.t === 'wpn' && me) {   // pick which weapon ATTACK uses: melee, or a gun you own
-      const w = String(m.w); if (w === 'melee' || (w === 'pistol' && me.gear.pistol) || (w === 'rifle' && me.gear.rifle)) me.wpn = w;
+      const w = String(m.w); if (w === 'melee' || (w === 'pistol' && me.gear.pistol) || (w === 'rifle' && me.gear.rifle)) { if (me.wpn !== w) { me.aim = 0; me.tf = 0; } me.wpn = w; }
+    } else if (m.t === 'guide' && me && me.prof) {   // a page of the guide was read (i), or the guide was turned on / off (on)
+      const pf = me.prof; if (m.on !== undefined) pf.h = m.on ? [] : null; else { const h = QC.HINTS[m.i | 0]; if (h && pf.h && !pf.h.includes(h)) pf.h.push(h); } dirty = true;
     } else if (m.t === 'use' && me) {
       const now = Date.now(); if (now - (me.lastUse || 0) < 150) return; me.lastUse = now;
       try { room.useSlot(me, m.i | 0); } catch (e) { console.error('use error:', e && e.stack || e); }
@@ -1974,7 +2163,7 @@ wss.on('connection', ws => {
     } else if (m.t === 'pg') { send(ws, { t: 'pn', c: +m.c || 0 });   // latency probe for the ?debug screen
     } else if (m.t === 'in' && me) {
       const n = v => Math.max(-1, Math.min(1, +v || 0));
-      me.inp = { dx: n(m.dx), dy: n(m.dy), act: m.act ? 1 : 0, hit: m.hit ? 1 : 0, rn: Math.max(0, Math.min(1, +m.rn || 0)), am: m.am && isFinite(+m.aim) ? 1 : 0, aim: +m.aim || 0 }; me.inpAt = Date.now();
+      me.inp = { dx: n(m.dx), dy: n(m.dy), act: m.act ? 1 : 0, hit: m.hit ? 1 : 0, rn: Math.max(0, Math.min(1, +m.rn || 0)), am: m.am && isFinite(+m.aim) ? 1 : 0, aim: +m.aim || 0, aa: m.aa && isFinite(+m.aaim) ? 1 : 0, aaim: +m.aaim || 0, gd: m.gd ? 1 : 0 }; me.inpAt = Date.now();
     }
   });
   ws.on('close', () => {
@@ -1994,7 +2183,9 @@ setInterval(() => {
   const nowP = performance.now(), late = nowP - SW.last - 1000 / 30; SW.last = nowP; if (late > SW.lag) SW.lag = late; const tW = nowP;
   for (const [c, r] of rooms) {
     const t0 = TS.on ? process.hrtime.bigint() : 0n;
-    try { r.tick(1 / 30); } catch (e) { console.error('tick error:', e && e.stack || e); }
+    // the guide: while everyone who is playing is reading a page of it, the game waits (alone: always; a page holds it for a minute at most)
+    let reading = r.players.size > 0; for (const p of r.players.values()) { if (p.inp && p.inp.gd && !p.ghost && (p.gdT || 0) < 60 * 30) p.gdT = (p.gdT || 0) + 1; else { if (!(p.inp && p.inp.gd)) p.gdT = 0; reading = false; } }
+    if (!reading) try { r.tick(1 / 30); } catch (e) { console.error('tick error:', e && e.stack || e); }
     if (TS.on) { const d = Number(process.hrtime.bigint() - t0) / 1e6; TS.t += d; TS.tn++; if (d > TS.tmax) TS.tmax = d; }
     if (tk % 2 === 0 && r.players.size) { const t1 = TS.on ? process.hrtime.bigint() : 0n; const s = r.snap(); for (const p of r.players.values()) if (p.ws.readyState === 1) { const m = s.get(p.id); if (TS.on) { TS.b += m.length; TS.bn++; } p.ws.send(m); }
       if (TS.on) { const d = Number(process.hrtime.bigint() - t1) / 1e6; TS.s += d; TS.sn++; if (d > TS.smax) TS.smax = d; } }

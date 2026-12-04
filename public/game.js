@@ -1,6 +1,7 @@
 'use strict';
 // Island Night client: PixiJS renderer (water shader, dynamic lighting, particles) + net + input
 const $ = id => document.getElementById(id);
+var guideOpen = false, actStick = null, QDAY = '', gameAt = 0, hintShown = new Set(), guideTick = 0, guideWait = 0, fireOgg = null, fireOn = false, seaN = 0, seaF = 0;   // (used by v2.js, which loads last: the guide, ACT dragging, daily quests, the fire recording, how much sea is on screen)
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const BM = PIXI.BLEND_MODES;
 let RR = 900;
@@ -566,7 +567,7 @@ const polyOf = fn => { const p = []; for (let i = 0; i < 200; i++) { const a = i
 const islandCs = [];   // outer island ground layers: big, so the ones off screen are skipped when drawing
 function buildIsland(is, idx) {   // is = [x, y, radius, biome]: the quarter facing home is forest, the rest is the biome ('d' desert)
   const [ix, iy, R, biome, ss] = is, s = ss || idx * 1.7, RS = R * (ss ? RC.SHAPE_MAX : 1), ef = a => edgeJ(a, R, s, ss), c = new PIXI.Container(); c.position.set(ix, iy); ground.addChild(c); islandCs.push({ c, x: ix, y: iy, r: RS + 80 });
-  const inF = (x, y) => RC.inForestPart(ix, iy, R, ix + x, iy + y);   // local coords
+  const inF = (x, y) => biome === 'f' || RC.inForestPart(ix, iy, R, ix + x, iy + y);   // local coords (a forest island is forest all over)
   const shore = new PIXI.Graphics(); shore.beginFill(0x9d8c58, .5); shore.drawPolygon(polyOf(a => ef(a) + 10)); shore.endFill(); c.addChild(shore);
   const sand = new PIXI.TilingSprite(biome === 's' ? T_SNOW : biome === 'l' ? T_BASALT : T_SAND, RS * 2 + 120, RS * 2 + 120); sand.position.set(-RS - 60, -RS - 60); if (biome === 'd') sand.tint = 0xf2c076;
   const sm = new PIXI.Graphics(); sm.beginFill(0xffffff); sm.drawPolygon(polyOf(ef)); sm.endFill(); sand.mask = sm; c.addChild(sm, sand);
@@ -594,7 +595,7 @@ function buildIsland(is, idx) {   // is = [x, y, radius, biome]: the quarter fac
       if (!inF(x, y)) continue; const w = (x * vx + y * vy) / R; if (wA === null) wA = w; wB = w; pts.push(x, y);
     }
     if (pts.length > 4) {
-      for (let i = 0; i <= 60; i++) { const w = wB + (wA - wB) * i / 60, t = RC.forestEdge(ix, iy, w); pts.push((ux * t + vx * w) * R, (uy * t + vy * w) * R); }
+      if (biome !== 'f') for (let i = 0; i <= 60; i++) { const w = wB + (wA - wB) * i / 60, t = RC.forestEdge(ix, iy, w); pts.push((ux * t + vx * w) * R, (uy * t + vy * w) * R); }
       const gr = new PIXI.TilingSprite(T_GRASS, RS * 2, RS * 2); gr.position.set(-RS, -RS);
       const gm = new PIXI.Graphics(); gm.beginFill(0xffffff); gm.drawPolygon(pts); gm.endFill(); gr.mask = gm;
       const rim = new PIXI.Graphics(); rim.lineStyle(10, 0x25552a, .35); rim.drawPolygon(pts); rim.mask = sm; c.addChild(gm, gr, rim);
@@ -736,7 +737,7 @@ function mkPlayer(p) {
   const body = new PIXI.Sprite(T_PL[p[2]]); body.anchor.set(.5); body.scale.set(.85);
   const name = new PIXI.Text(p[1], { fontFamily: 'system-ui,sans-serif', fontSize: 13, fontWeight: '700', fill: 0xffffff, stroke: 0x000000, strokeThickness: 3 }); name.anchor.set(.5, 1); name.y = -30; name.resolution = 2;
   const nb = new PIXI.Text('', { fontFamily: 'system-ui,sans-serif', fontSize: 13, fontWeight: '800', fill: 0x4fc3f7, stroke: 0x000000, strokeThickness: 3 }); nb.anchor.set(1, 1); nb.y = -30; nb.resolution = 2;   // most nights survived in one run, in blue, left of the name
-  const hp = new PIXI.Graphics(); hp.y = -27; const sta = new PIXI.Graphics(); sta.y = 28; sta.visible = false;   // health bar above the head, stamina bar below the feet
+  const hp = new PIXI.Graphics(); hp.y = -27; const sta = new PIXI.Graphics(); sta.position.set(25, 14); sta.rotation = -Math.PI / 2; sta.visible = false;   // (stamina: an upright bar beside you)   // health bar above the head, stamina bar below the feet
   const tool = new PIXI.Sprite(T_AXE); tool.anchor.set(.08, .5); tool.scale.set(.62); tool.visible = false;
   c.addChild(sh, body, tool, name, nb, hp, sta); ents.addChild(c);
   return SPR.attach({ c, body, tool, name, nb, hp, sta, stv: 100, ang: Math.PI / 2, lh: -1, ld: -1, dust: 0, kind: 'p', sw: p[12], swing: null }, 'cls_' + p[2]);
@@ -834,17 +835,17 @@ function stepFallers(dt) {
 }
 
 // ground pickups (logs from trees, stones from rocks): hop out, bob, fly to the player that grabs them
-const dropE = {}, flyers = [], DROP_S = { w: .8, s: .85, m: .9, f: .75, d: .9, q: 1, n: .8, o: .85, h: .9, H: 1 };
+const dropE = {}, flyers = [], DROP_S = { w: .8, s: .85, m: .9, f: .75, d: .9, q: 1, n: .8, o: .85, h: .9, H: 1, F: .8 };
 function syncDrops(m, _d, _dx) {
   const seen = {};
   for (const d of m.dr || []) {
     seen[d[0]] = 1; let e = dropE[d[0]];
     if (!e) {
       const c = new PIXI.Container(), sh = new PIXI.Sprite(T_SHADOW); sh.anchor.set(.5); sh.scale.set(.6, .35); sh.y = 4;
-      const spr = d[1] === 'q' ? Object.assign(new PIXI.Text((RC.ITEM_BY[d[4]] || {}).e || '🍲', { fontSize: 30 }), { resolution: 2 }) : new PIXI.Sprite(d[1] === 'w' ? T_LOG : d[1] === 'm' ? T_SCRAP : d[1] === 'f' ? T_BERRY : d[1] === 'd' ? T_GEM : d[1] === 'n' ? SPR.get('steak') || T_MEAT : d[1] === 'o' ? T_ORE : d[1] === 'h' ? T_PELT : d[1] === 'H' ? T_APELT : T_STONE); spr.anchor.set(.5); spr.scale.set(DROP_S[d[1]]); spr.rotation = d[1] === 'w' ? rnd(-.8, .8) : rnd(-.4, .4);
+      const spr = d[1] === 'q' && d[4] === 'gas' && SPR.get('gas') ? new PIXI.Sprite(SPR.get('gas')) : d[1] === 'q' || d[1] === 'F' ? Object.assign(new PIXI.Text(d[1] === 'F' ? RC.FOOT.e : (RC.ITEM_BY[d[4]] || {}).e || '🍲', { fontSize: 30 }), { resolution: 2 }) : new PIXI.Sprite(d[1] === 'w' ? T_LOG : d[1] === 'm' ? T_SCRAP : d[1] === 'f' ? T_BERRY : d[1] === 'd' ? T_GEM : d[1] === 'n' ? SPR.get('steak') || T_MEAT : d[1] === 'o' ? T_ORE : d[1] === 'h' ? T_PELT : d[1] === 'H' ? T_APELT : T_STONE); spr.anchor.set(.5); spr.scale.set(DROP_S[d[1]]); spr.rotation = d[1] === 'w' ? rnd(-.8, .8) : rnd(-.4, .4);
       c.addChild(sh, spr); c.position.set(d[2], d[3]); c.zIndex = d[3]; ents.addChild(c);
-      e = dropE[d[0]] = { c, spr, sh, x: d[2], y: d[3], t: 0, ph: rnd(0, TAU), k: d[1], dur: d[1] === 'm' || d[1] === 'q' ? .5 : .35, ds: d[1] === 'n' && spr.texture !== T_MEAT ? 27 / spr.texture.width : DROP_S[d[1]] };
-      if (d[1] === 'm' || (d[1] === 'q' && d[4] !== 'foot')) {   // metal scrap jumps out of the nearest smelter; cooked food pops out of the nearest pot
+      e = dropE[d[0]] = { c, spr, sh, x: d[2], y: d[3], t: 0, ph: rnd(0, TAU), k: d[1], dur: d[1] === 'm' || d[1] === 'q' ? .5 : .35, ds: d[1] === 'n' && spr.texture !== T_MEAT ? 27 / spr.texture.width : d[4] === 'gas' && spr.texture === SPR.get('gas') ? 26 / spr.texture.width : DROP_S[d[1]] };
+      if (d[1] === 'm' || (d[1] === 'q' && d[4] !== 'foot' && d[4] !== 'gas')) {   // metal scrap jumps out of the nearest smelter; cooked food pops out of the nearest pot
         let bs = null, bd = 160; for (const id in structE) { const st = structE[id]; if (st.k !== (d[1] === 'q' ? 'pot' : 'smelter')) continue; const dd = Math.hypot(st.x - d[2], st.y - d[3]); if (dd < bd) { bd = dd; bs = st; } }
         if (bs) e.from = { x: bs.x, y: bs.y - 18 }; const me = ents2['p' + myId], dm = me ? Math.hypot(me.x - d[2], me.y - d[3]) : 0; if (d[1] === 'm') SFX.smeltDone(dm, me ? d[2] - me.x : 0);
       }
@@ -917,7 +918,7 @@ function syncBoats(m) {
       if (!e.bar) { e.bar = new PIXI.Graphics(); e.c.addChild(e.bar); e.rl = 64 * (RC.BOATS[b[6]] || RC.BOATS.boat).sc; }   // the boat's health sits behind its stern
       e.bar.clear(); e.bar.beginFill(0x000000, .65); e.bar.drawRect(-22, -4, 44, 8); e.bar.endFill(); e.bar.beginFill(lf < 20 ? 0xff5252 : lf < 50 ? 0xffb74d : 0x66bb6a); e.bar.drawRect(-20, -2, 40 * lf / 100, 4); e.bar.endFill(); }
   }
-  for (const id in boatE) if (!seen[id]) { boatE[id].c.destroy({ children: true }); delete boatE[id]; }
+  for (const id in boatE) if (!seen[id]) { if (boatE[id].fc) boatE[id].fc.destroy({ children: true }); boatE[id].c.destroy({ children: true }); delete boatE[id]; }
 }
 // ---- fishing pools (shimmering spots near the shore) and the fishing minigame ----
 const poolE = {}, FISH = { 1: { n: 'Common fish', e: '🐟', col: 0x9fd8ff, zh: .34, fs: .55, chg: 1.6, fill: .30, drain: .10 }, 2: { n: 'Rare fish', e: '🐠', col: 0xc79bff, zh: .26, fs: .95, chg: 1.0, fill: .24, drain: .15 }, 3: { n: 'Legendary fish', e: '🐡', col: 0xffd54f, zh: .19, fs: 1.5, chg: .65, fill: .19, drain: .20 } };
@@ -1064,8 +1065,7 @@ function stepBoats(dt) {
   for (const id in boatE) {
     const e = boatE[id], k = Math.min(1, dt * 12); e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; e.ang = angLerp(e.ang, e.ta, Math.min(1, dt * 8));
     const rough = e.storm ? 1 : 0, wob = rough ? Math.sin(T * 2.6 + e.ph) * .09 + Math.sin(T * 6.1 + e.ph * 2) * .035 : 0;   // in a storm the boat pitches and bobs hard
-    e.c.position.set(e.x, e.y + Math.sin(T * (rough ? 3.4 : 1.6) + e.ph) * (rough ? 6 : 1.5)); e.c.zIndex = e.y - 40; e.sp.rotation = e.ang + wob; SPR.boat(e);
-    if (e.bar) e.bar.position.set(-Math.cos(e.ang) * e.rl, -Math.sin(e.ang) * e.rl + 4);
+    e.c.position.set(e.x, e.y + Math.sin(T * (rough ? 3.4 : 1.6) + e.ph) * (rough ? 6 : 1.5)); e.c.zIndex = e.y - 40; e.sp.rotation = e.ang + wob; boatExtras(id, e, SPR.boat(e), dt);
   }
   stormFx(dt);
 }
@@ -1110,10 +1110,10 @@ function syncStructs(m, first) {
     if (t[1] === 'smelter') { const pq = e.smelt ? e.smelt[0] : t[6][0]; if (t[6][0] > pq) { const d = me ? Math.hypot(me.x - t[2], me.y - t[3]) : 0; SFX.smelterStart(d, me ? t[2] - me.x : 0); } e.smelt = t[6]; }
     else e.items = t[6];
     { const br = t[1] === 'gate' && t[5] > 0 && t[4] <= 0; if (br && !e.broke && !first) { const d = me ? Math.hypot(me.x - t[2], me.y - t[3]) : 0; SFX.rockbreak(d, me ? t[2] - me.x : 0); burst(t[2], t[3] - 10, 16, 0xb98349, 160, false, .15); } e.broke = br; }   // a cabin door smashed in: it hangs open, dark and splintered, until morning
-    e.hpv = t[4]; e.x = t[2]; e.y = t[3];
+    e.hpv = t[4]; e.x = t[2]; e.y = t[3]; e.tang = (t[10] || 0) / 100; e.fr = t[11] || 0;
   }
   for (const id in structE) if (!seen[id]) {
-    const e = structE[id]; delete structE[id]; if (e.glow) e.glow.destroy(); const me2 = ents2['p' + myId], d = me2 ? Math.hypot(me2.x - e.x, me2.y - e.y) : 0;
+    const e = structE[id]; delete structE[id]; if (e.glow) e.glow.destroy(); if (e.head) e.head.destroy(); const me2 = ents2['p' + myId], d = me2 ? Math.hypot(me2.x - e.x, me2.y - e.y) : 0;
     SFX.rockbreak(d, me2 ? e.x - me2.x : 0); burst(e.x, e.y - 12, 14, 0xb98349, 150, false, .15); e.c.destroy({ children: true });
   }
 }
@@ -1132,14 +1132,14 @@ function stepStructs(dt) {
       if (working) { e.sm = (e.sm || 0) - dt; if (e.sm <= 0) { e.sm = .16; emit(pfx, T_GLOW, e.x - 16 + rnd(-3, 3), e.y - 52, rnd(-8, 8), rnd(-40, -22), 1.4, .14, .45, 0x888888, .35, false, 0); if (Math.random() < .5) emit(overL, T_GLOW, e.x - 16 + rnd(-4, 4), e.y - 52, rnd(-14, 14), rnd(-70, -40), .6, .06, .01, 0xffb347, 1, true, 60); } }
     }
     if (e.k === 'pot') { e.steam = (e.steam || 0) - dt; if (e.steam <= 0) { e.steam = .22; emit(pfx, T_GLOW, e.x + rnd(-8, 8), e.y - 34, rnd(-6, 6), rnd(-30, -16), 1.3, .12, .4, 0xffffff, .28, false, 0); } }
-    if (e.k === 'wall' || e.k === 'gate' || e.k === 'spike') { if (e.barT > 0) { e.barT -= dt; e.hp.alpha = Math.min(1, e.barT * 2); if (e.lbar !== e.hpv) { e.lbar = e.hpv; drawHp(e.hp, 34, e.hpv / e.mhp, 0xffb74d); } } else if (e.hp.alpha) e.hp.alpha = 0; }
+    if (e.k === 'wall' || e.k === 'gate' || e.k === 'spike' || e.k === 'gun' || e.k === 'flame' || e.k === 'dish') { if (e.barT > 0) { e.barT -= dt; e.hp.alpha = Math.min(1, e.barT * 2); if (e.lbar !== e.hpv) { e.lbar = e.hpv; drawHp(e.hp, 34, e.hpv / e.mhp, 0xffb74d); } } else if (e.hp.alpha) e.hp.alpha = 0; }
   }
 }
 // ---- placement ghost: craft a placeable item, walk to aim, press ACT to put it down ----
 let placingId = null, ghost = null, ghostRot = null, ghostF = null, placeRot = 0, lastPlaceAt = 0;
 const PLACE_AHEAD = 58;   // must match the server
 function placeCheck(r, x, y) {   // mirrors the server's rules so the silhouette can show green/red; the server stays in charge
-  const CF = curCamp({ x, y }) || curCamp(ents2['p' + myId]) || { x: 0, y: 0, r: RC.camp(S.f[2]), isl: 0 }, d = Math.hypot(x - CF.x, y - CF.y), campR = CF.r, sr = RC.RADIUS[r.kind], station = r.kind !== 'wall' && r.kind !== 'trap' && r.kind !== 'gate' && r.kind !== 'spike';
+  const CF = curCamp({ x, y }) || curCamp(ents2['p' + myId]) || { x: 0, y: 0, r: RC.camp(S.f[2]), isl: 0 }, d = Math.hypot(x - CF.x, y - CF.y), campR = CF.r, sr = RC.RADIUS[r.kind], station = r.kind !== 'wall' && r.kind !== 'trap' && r.kind !== 'gate' && r.kind !== 'spike' && r.kind !== 'gun' && r.kind !== 'flame' && r.kind !== 'dish';
   if (d < RC.fireClear(r.kind)) return 'Too close to the fire';
   if (station && d > campR) return 'Must be inside the camp (the fire ring)';
   if (!station && d > campR + 200) return 'Too far from camp';
@@ -1149,7 +1149,7 @@ function placeCheck(r, x, y) {   // mirrors the server's rules so the silhouette
     const stWall = t[1] === 'wall' || t[1] === 'gate' || t[1] === 'spike', dd = Math.hypot(t[2] - x, t[3] - y), need = station && !stWall ? RC.STATION_GAP : (station || !stWall) ? RC.WALL_GAP : RC.RADIUS[t[1]] + sr - 4;
     if (dd < need) return need > 60 ? 'Too close to another structure' : 'Something is already there';
   }
-  const pl = pooled(); if (pl.wood < r.cost.wood || pl.stone < r.cost.stone || pl.scrap < (r.cost.scrap || 0)) return 'Not enough materials';
+  const pl = pooled(); if (!canPay(r, pl)) return 'Not enough materials';
   return '';
 }
 const lastRot = {};   // remember the last rotation used for each recipe (handy when lining up walls)
@@ -1171,12 +1171,12 @@ function startPlacingBoat(i) {   // tap the boat in a slot: a see-through boat f
   stopPlacing(); setCraft(false); closeChest(); closePot(); closeSmelt(); boatSlot = i; placingId = '__boat';
   ghost = new PIXI.Container(); ghostRot = new PIXI.Container();
   const sp = new PIXI.Sprite(T_BOAT); sp.anchor.set(.5); sp.scale.set(.8); SPR.boatGhost(sp); ghostRot.addChild(sp); ghost.addChild(ghostRot);
-  ghostF = new PIXI.ColorMatrixFilter(); ghost.filters = [ghostF]; ents.addChild(ghost); markSlot();
+  ghostF = new PIXI.ColorMatrixFilter(); ghost.filters = [ghostF]; ents.addChild(ghost); markSlot(); document.body.classList.add('boatPlace');
   $('placeRotR').style.display = 'none'; $('placeBar').style.display = 'flex'; $('placeName').textContent = '⛵ Boat'; $('placeMsg').textContent = '';
 }
 function markSlot() { document.querySelectorAll('#slots .slot').forEach((el, i) => el.classList.toggle('sel', placingId === '__boat' && boatSlot === i)); }   // the equipped boat's slot is highlighted
 function stopPlacing() {
-  boatSlot = -1;
+  boatSlot = -1; document.body.classList.remove('boatPlace');
   if (ghost) { ghost.destroy({ children: true }); ghost = null; } ghostRot = null;
   ghostF = null; placingId = null; $('placeBar').style.display = 'none'; markSlot();
 }
@@ -1186,7 +1186,7 @@ function updateGhost(me) {
     const mp = S.p.find(p => p[0] === myId), fa = mp && mp[16] !== undefined ? mp[16] / 100 : 0, x = me.x + Math.cos(fa) * 100, y = me.y + Math.sin(fa) * 100;
     let why = ''; if (mp && mp[20]) why = 'You are already in a boat'; else if (!isWaterC(x, y)) why = 'Boats only go in the water - stand at the shore and face the sea';
     else if ((S.bt || []).some(b => Math.hypot(b[1] - x, b[2] - y) < 90)) why = 'Too close to another boat';
-    const ok = !why; ghost.position.set(x, y); ghost.zIndex = y + 1; ghost.alpha = .55 + Math.sin(T * 5) * .1; ghostRot.rotation = fa; ghostRot.scale.y = Math.cos(fa) < 0 ? -1 : 1;   // mirrored like a real boat, so it is never upside down facing left
+    const ok = !why; ghost.position.set(x, y); ghost.zIndex = y + 1; ghost.alpha = .55 + Math.sin(T * 5) * .1; ghostRot.rotation = fa; ghostRot.scale.y = Math.cos(fa) < 0 ? -1 : 1;   // mirrored like a real boat, so it is never upside down facing left ghostRot.scale.y = Math.cos(fa) < 0 ? -1 : 1;   // mirrored like a real boat, so it is never upside down facing left
     ghostF.matrix = ok ? [0, 0, 0, 0, .35, 0, 0, 0, 0, 1, 0, 0, 0, 0, .5, 0, 0, 0, 1, 0] : [0, 0, 0, 0, 1, 0, 0, 0, 0, .3, 0, 0, 0, 0, .3, 0, 0, 0, 1, 0];
     const msg = ok ? 'Looks good - press ACT to put it down' : why, pm = $('placeMsg'); if (pm.textContent !== msg || pm.dataset.ok !== String(ok)) { pm.textContent = msg; pm.style.color = ok ? '#8dffa8' : '#ff8a80'; pm.dataset.ok = ok; }
     return;
@@ -1208,29 +1208,30 @@ $('placeRotR').addEventListener('pointerdown', e => { e.preventDefault(); e.stop
 
 // ---- crafting menu ----
 const pooled = () => {   // what you can spend on crafting: your bag plus everything in the chests
-  const mp = S && S.p.find(p => p[0] === myId), o = mp ? { wood: mp[7], stone: mp[8], food: mp[9], scrap: mp[15] || 0 } : { wood: 0, stone: 0, food: 0, scrap: 0 };
+  const mp = S && S.p.find(p => p[0] === myId), o = mp ? { wood: mp[7], stone: mp[8], food: mp[9], scrap: mp[15] || 0, gold: mp[22] || 0, gas: (mp[19] || []).filter(k => k === 'gas').length } : { wood: 0, stone: 0, food: 0, scrap: 0, gold: 0, gas: 0 };
   for (const t of (S && S.st) || []) if (t[1] === 'chest' && t[6]) { o.wood += t[6][0]; o.stone += t[6][1]; o.food += t[6][2]; o.scrap += t[6][3] || 0; }
   return o;
 };
-const inv = pooled;
+const inv = pooled, PAYI = { wood: '🪵', stone: '🪨', scrap: '🔩', gold: '🪙', gas: '⛽' }, canPay = (r, pl) => Object.keys(r.cost).every(k => (pl[k] || 0) >= (r.cost[k] || 0));
 const curCamp = me => {   // the campfire ring you stand in: home, or a camp you set up on another island
   if (!me || !S) return null; if (Math.hypot(me.x, me.y) < RC.camp(S.f[2])) return { x: 0, y: 0, r: RC.camp(S.f[2]), isl: 0 };
   for (const c of S.cf || []) { const r = RC.camp(c[5]); if (Math.hypot(me.x - c[1], me.y - c[2]) < r) return { x: c[1], y: c[2], r, isl: -1 }; } return null;
 };
 const hasBench = () => { const C = curCamp(ents2['p' + myId]); return !!(C && S && S.st && S.st.some(t => t[1] === 'bench' && Math.hypot(t[2] - C.x, t[3] - C.y) < C.r)); };
 function buildCraft() {
-  const iv = inv(), bench = hasBench(), list = $('craftList'); $('craftInv').textContent = '🪵' + iv.wood + '  🪨' + iv.stone + '  (chests incl.)';
-  list.innerHTML = '';
+  const iv = inv(), bench = hasBench(), list = $('craftList'); $('craftInv').textContent = '🪵' + iv.wood + '  🪨' + iv.stone + (iv.scrap ? '  🔩' + iv.scrap : '') + (iv.gold ? '  🪙' + iv.gold : '') + (iv.gas ? '  ⛽' + iv.gas : '');
+  list.innerHTML = ''; let sec = '';
   if (!bench) list.insertAdjacentHTML('beforeend', '<div class="lockhint">🔒 Place a Crafting Bench in your camp to unlock more recipes.</div>');
-  for (const r of RC.LIST) {
+  for (const r of RC.SECTIONS.flatMap(sn => RC.LIST.filter(q => RC.sectionOf(q) === sn))) {
     if (r.id === 'bench' ? bench : !bench) continue;   // bench recipe hides once one exists; other recipes appear once it does
     if (r.max && (S.st || []).filter(t => t[1] === r.kind && (() => { const C = curCamp(ents2['p' + myId]); return C && Math.hypot(t[2] - C.x, t[3] - C.y) < C.r; })()).length >= r.max) continue;   // one chest / pot / smelter per camp: the recipe disappears once it is built (and comes back if you dismantle it)
     if (r.scrap && !(S && S.sf) && !(((S && S.p.find(q => q[0] === myId)) || [])[15] >= 1)) continue;   // scrap recipes (the boat) appear once anyone has found scrap
     if (r.kind === 'gear' && GEAR[r.gear]) continue;   // tools you already made disappear from your menu (per player)
-    const ok = iv.wood >= r.cost.wood && iv.stone >= r.cost.stone && iv.scrap >= (r.cost.scrap || 0);
-    const co = [r.cost.wood ? '<span class="' + (iv.wood >= r.cost.wood ? '' : 'no') + '">🪵 ' + iv.wood + '/' + r.cost.wood + '</span>' : '', r.cost.stone ? '<span class="' + (iv.stone >= r.cost.stone ? '' : 'no') + '">🪨 ' + iv.stone + '/' + r.cost.stone + '</span>' : '', r.cost.scrap ? '<span class="' + (iv.scrap >= r.cost.scrap ? '' : 'no') + '">🔩 ' + iv.scrap + '/' + r.cost.scrap + '</span>' : ''].filter(Boolean).join(' &nbsp; ');
+    const ok = canPay(r, iv);
+    if (bench && RC.sectionOf(r) !== sec) { sec = RC.sectionOf(r); list.insertAdjacentHTML('beforeend', '<div class="tier" style="margin:10px 2px 6px">' + sec + '</div>'); }
+    const co = Object.keys(PAYI).filter(k => r.cost[k]).map(k => '<span class="' + (iv[k] >= r.cost[k] ? '' : 'no') + '">' + PAYI[k] + ' ' + iv[k] + '/' + r.cost[k] + '</span>').join(' &nbsp; ');
     const d = document.createElement('div'); d.className = 'rc';
-    d.innerHTML = '<div class="ic">' + r.e + '</div><div class="tx"><div class="nm">' + r.n + '</div><div class="ds">' + r.d + '</div><div class="co">' + co + '</div></div>';
+    d.innerHTML = '<div class="ic">' + craftPic(r) + '</div><div class="tx"><div class="nm">' + r.n + '</div><div class="ds">' + r.d + '</div><div class="co">' + co + '</div></div>';
     const placeable = r.kind !== 'gear' && r.kind !== 'boat' && r.kind !== 'item';   // the whole row is the button: tap anywhere on it (items like the trap go into a slot)
     d.classList.add('pick'); if (!ok) d.classList.add('dim');
     d.onclick = () => {
@@ -1241,7 +1242,7 @@ function buildCraft() {
   }
   craftSig = refreshSig();
 }
-const refreshSig = () => { const iv = inv(); return ((S && S.st) || []).map(t => t[1]).join('') + iv.wood + ',' + iv.stone + ',' + iv.scrap + ',' + (S && S.sf) + ',' + hasBench() + ',' + JSON.stringify(GEAR); };
+const refreshSig = () => { const iv = inv(); return ((S && S.st) || []).map(t => t[1]).join('') + iv.wood + ',' + iv.stone + ',' + iv.scrap + ',' + iv.gold + ',' + iv.gas + ',' + (S && S.sf) + ',' + hasBench() + ',' + JSON.stringify(GEAR); };
 function setCraft(open) { if (open) { if ((S && S.st || []).some(t => t[1] === 'bench')) armDismantle($('craftDis'), () => nearestOf('bench')); else $('craftDis').style.display = 'none'; } craftOpen = open; $('craft').style.display = open ? 'flex' : 'none'; if (open) { $('craftMsg').textContent = ''; buildCraft(); } }
 $('craftClose').onclick = () => setCraft(false);
 
@@ -1428,7 +1429,7 @@ function onSnap(m) {
   if (built && m.r) for (let i = 0; i < resNodes.length; i++) resUp(i, +m.r[i]);
   if (built && m.rd) for (let j = 0; j < m.rd.length; j += 2) resUp(m.rd[j], m.rd[j + 1]);
   syncDrops(m, _d, _dx);
-  syncStructs(m, !prevS); syncBoats(m); syncSharks(m); syncPools(m); syncArrows(m); window.xSnap && xSnap(m);
+  syncStructs(m, !prevS); syncBoats(m); syncSharks(m); syncPools(m); syncArrows(m); window.xSnap && xSnap(m); window.v2Snap && v2Snap(m);
   if (chestId !== null) { if (!nearStruct(chestId)) closeChest(); else buildChest(); }
   if (potOpen) { if (!anyPotNear()) closePot(); else buildPot(); }
   if (smeltId !== null) { if (!nearStruct(smeltId)) closeSmelt(); else buildSmelt(); }
@@ -1663,15 +1664,14 @@ app.ticker.add(() => {
   fogs.forEach(s => { s.visible = nk > .05 && !sailing; s.alpha = .13 * nk; s.scale.set(Math.max(W, H) / 128 * s.sc * 1.2); s.position.set(W / 2 + Math.sin(T * s.sp + s.ph) * W * .35 - camX * .15 % 50, H / 2 + Math.cos(T * s.sp * .8 + s.ph) * H * .3); });
   { const hw = W / Z / 2, hh = H / Z / 2, nf = Math.min(FLY_MAX, Math.round(4 * hw * hh * FLY_DENS));
     flies.forEach((s, i) => { s.visible = nk > .1 && i < nf && !sailing; if (!s.visible) return; s.position.set(camX + s.fx * hw + Math.sin(T * .6 + s.ph) * 40, camY + s.fy * hh + Math.cos(T * .5 + s.ph) * 30);
-      if (isWaterC(s.x, s.y)) { s.visible = false; return; }   // fireflies only over land, never out on the sea
+      if (isWaterC(s.x, s.y) || inFireLight(s.x, s.y)) { s.visible = false; return; }   // fireflies only over land, never out on the sea, and not in the light of a fire
       s.alpha = nk * (.4 + .6 * Math.abs(Math.sin(T * 1.7 + s.ph))); }); }
   const md = Math.hypot(me.x, me.y);
-  // ocean sound: only when water is actually on screen. How far is the shore in the direction it lies, compared with how far the screen reaches that way?
-  let sAng = Math.atan2(me.y, me.x), shoreDist = Math.abs(edge(sAng) - md);   // how far is the nearest coast (of home or of whichever island is close), and in which direction
-  for (let qi = 0; qi < ISL.length; qi++) { const q = ISL[qi], dx = me.x - q[0], dy = me.y - q[1], d = Math.hypot(dx, dy); if (d > q[2] * RC.SHAPE_MAX + 4000) continue; const an = Math.atan2(dy, dx), g = Math.abs(edgeJ(an, q[2], q[4] || (qi + 1) * 1.7, q[4] || 0) - d); if (g < shoreDist) { shoreDist = g; sAng = an; } }
-  const ux = Math.max(Math.abs(Math.cos(sAng)), 1e-3), uy = Math.max(Math.abs(Math.sin(sAng)), 1e-3);
-  const reach = Math.min(W / Z / 2 / ux, H / Z / 2 / uy), shoreVis = clamp((reach - shoreDist) / (reach * .55), 0, 1);
-  SFX.update({ night: d / .74, shore: shoreVis * shoreVis, fire: alive ? clamp(1 - md / 520, 0, 1) : 0, alive });
+  // ocean sound: only while sea is on screen. A grid of points over what the screen shows is tested against the real island shapes
+  // (isWaterC), every 6th frame; the more of the screen is sea, the louder (a strip at the edge is already heard, quietly)
+  if (!(++seaN % 6)) { const hw = W / Z / 2, hh = H / Z / 2; let wet = 0; for (let i = 0; i < 9; i++) for (let j = 0; j < 7; j++) if (isWaterC(camX + (i / 4 - 1) * hw, camY + (j / 3 - 1) * hh)) wet++; seaF = wet / 63; }
+  SFX.update({ night: d / .74, shore: clamp(seaF * 2.2, 0, 1), fire: alive ? clamp(1 - md / 520, 0, 1) : 0, alive });
+  v2Step(dt, me);
   hud(me);
 });
 
@@ -1687,14 +1687,14 @@ function myFire() {   // [fuel, max, level] of the campfire on the island you ar
   const me = ents2['p' + myId]; if (!me) return S.f;
   const onHome = Math.hypot(me.x, me.y) < RR + 160, is = onHome ? null : ISL.find(q => inIsl(q, me.x, me.y, -160));
   if (onHome) return S.f;
-  if (is) for (const c of S.cf || []) if (inIsl(is, c[1], c[2], 0)) return [c[3], c[4], c[5]];
-  let best = S.f, bd = Math.hypot(me.x, me.y); for (const c of S.cf || []) { const d = Math.hypot(c[1] - me.x, c[2] - me.y); if (d < bd) { bd = d; best = [c[3], c[4], c[5]]; } } return best;
+  if (is) for (const c of S.cf || []) if (inIsl(is, c[1], c[2], 0)) return [c[3], c[4], c[5], 0, c[7]];
+  let best = S.f, bd = Math.hypot(me.x, me.y); for (const c of S.cf || []) { const d = Math.hypot(c[1] - me.x, c[2] - me.y); if (d < bd) { bd = d; best = [c[3], c[4], c[5], 0, c[7]]; } } return best;
 }
 function hud() {
   const f = myFire(), mp = S.p.find(p => p[0] === myId), PH = ['DAY', 'DUSK', 'NIGHT'][S.ph], left = Math.ceil(S.ph === 0 ? 90 - S.c : S.ph === 1 ? 120 - S.c : 180 - S.c);
-  $('t1').textContent = 'Night ' + S.n + ' · ' + PH + ' ' + left + 's · 🔥 Lv' + f[2];
+  $('t1').textContent = 'Night ' + S.n + ' · ' + PH + ' ' + left + 's · 🔥 Lv' + f[2] + ((f === S.f ? S.fg : f[4]) ? ' ⛽' : '');
   $('bar').firstElementChild.style.width = (100 * f[0] / f[1]) + '%';
-  if (mp) $('inv').textContent = '🪵' + mp[7] + '  🪨' + mp[8] + '  🍓' + mp[9] + (mp[15] ? '  🔩' + mp[15] : '') + (mp[21] ? '  🍖' + mp[21] : '') + (mp[22] ? '  🪙' + mp[22] : '') + (mp[23] ? '  🐺' + mp[23] : '') + (mp[26] ? '  🐾' + mp[26] : '') + (mp[27] ? '  🐟' + mp[27] : '') + (mp[28] ? '  🐠' + mp[28] : '') + (mp[29] ? '  🐡' + mp[29] : '') + '   ❤ ' + mp[5] + '/' + mp[6];
+  if (mp) $('inv').textContent = '🪵' + mp[7] + '  🪨' + mp[8] + '  🍓' + mp[9] + (mp[15] ? '  🔩' + mp[15] : '') + (mp[21] ? '  🍖' + mp[21] : '') + (mp[22] ? '  🪙' + mp[22] : '') + (mp[23] ? '  🐺' + mp[23] : '') + (mp[26] ? '  🐾' + mp[26] : '') + (mp[37] ? '  🐇' + mp[37] : '') + (mp[27] ? '  🐟' + mp[27] : '') + (mp[28] ? '  🐠' + mp[28] : '') + (mp[29] ? '  🐡' + mp[29] : '') + '   ❤ ' + mp[5] + '/' + mp[6];
   if (window.xHud) xHud(mp);
   if (mp && !window.xHud) { const sl = mp[19] || [], sig = sl.join(','); if (sig !== slotSig) { slotSig = sig; document.querySelectorAll('#slots .slot').forEach((el, i) => { const f = RC.ITEM_BY[sl[i]]; el.textContent = f ? f.e : ''; el.classList.toggle('full', !!f); el.title = f ? f.n + ' - tap to use' : 'empty'; }); } }
   { const sig = S.p.map(p => p[1] + '|' + p[31] + '|' + p[0] + '|' + p[2]).join('\n'); const pe = $('pl');   // every player, stacked, with their class level
@@ -1771,7 +1771,7 @@ async function showGameOver(m) {
 }
 function setDia(n) { PF.d = n; document.querySelectorAll('.diaN').forEach(e => e.textContent = n); }
 function applyProfile(pr, useLast) {
-  PF.owned = pr.owned; PF.xp = pr.xp || {}; PF.bn = pr.bn || 0; PF.abil = pr.abil || PF.abil; PF.save = pr.save || null; setDia(pr.d); window.xLobby && xLobby();
+  PF.owned = pr.owned; PF.xp = pr.xp || {}; PF.bn = pr.bn || 0; PF.abil = pr.abil || PF.abil; PF.save = pr.save || null; PF.q = pr.q || null; PF.h = pr.h === undefined ? null : pr.h; if (pr.day) QDAY = pr.day; setDia(pr.d); window.xLobby && xLobby(); window.questLobby && questLobby();
   if (useLast || !PF.owned.includes(sel)) sel = PF.owned.includes(pr.last) ? pr.last : 'forester';
   try { localStorage.setItem('cls', sel); } catch (e) { }
   chosen(); buildPicker();
@@ -1912,12 +1912,12 @@ $('go').onclick = () => {
     if (m.t === 'err' && m.m === 'dup') { ws.onclose = null; ws.close(); ws = null; try { sessionStorage.removeItem('rejoin'); } catch (e) { } alert('This character signed in on another tab or device, so this one was disconnected.'); location.reload(); return; }
     if (m.t === 'err') { if (m.m === 'auth') logoutUI('Your session expired. Please sign in again.'); else { $('err').textContent = m.m; ws.close(); ws = null; } }
     else if (m.t === 'init') {
-      myId = m.id; RR = m.R; ISL = m.isl ? m.isl.slice(1) : []; roomCode = m.room; GEAR = m.gear || {}; buildWorld(m.res); if (m.prof) { PF.owned = m.prof.owned; PF.xp = m.prof.xp || PF.xp; PF.bn = m.prof.bn || 0; PF.abil = m.prof.abil || []; setDia(m.prof.d); } window.xInit && xInit(m);
+      myId = m.id; RR = m.R; ISL = m.isl ? m.isl.slice(1) : []; roomCode = m.room; GEAR = m.gear || {}; buildWorld(m.res); if (m.prof) { PF.owned = m.prof.owned; PF.xp = m.prof.xp || PF.xp; PF.bn = m.prof.bn || 0; PF.abil = m.prof.abil || []; PF.q = m.prof.q || null; PF.h = m.prof.h === undefined ? null : m.prof.h; if (m.prof.day) QDAY = m.prof.day; setDia(m.prof.d); } gameAt = performance.now(); hintShown.clear(); window.xInit && xInit(m);
       xpHud(); $('lobby').style.display = 'none'; $('hud').style.display = 'block'; $('btns').style.display = 'block';
       $('rm').textContent = 'Room ' + roomCode; tipUntil = performance.now() + 14000; history.replaceState(null, '', '?room=' + roomCode);
     } else if (m.t === 'crafted') {
       GEAR = m.gear || GEAR; const msg = $('craftMsg'); msg.textContent = m.msg || ''; msg.style.color = m.ok ? '#7fe9a0' : '#ff8a80';
-      if (placingId && m.id === placingId) { if (m.ok) { const r = RC.BY[placingId], pl = pooled(); if ((r.kind !== 'wall' && r.kind !== 'trap' && r.kind !== 'gate' && r.kind !== 'spike') || pl.wood < r.cost.wood || pl.stone < r.cost.stone || pl.scrap < (r.cost.scrap || 0)) stopPlacing(); } else { const me0 = ents2['p' + myId]; if (me0) floatText(me0.x, me0.y - 6, m.msg || 'Cannot place here', 0xff8a80); } }
+      if (placingId && m.id === placingId) { if (m.ok) { const r = RC.BY[placingId], pl = pooled(); if ((r.kind !== 'wall' && r.kind !== 'trap' && r.kind !== 'gate' && r.kind !== 'spike') || !canPay(r, pl)) stopPlacing(); } else { const me0 = ents2['p' + myId]; if (me0) floatText(me0.x, me0.y - 6, m.msg || 'Cannot place here', 0xff8a80); } }
       if (m.ok) { SFX.levelup(); const me = ents2['p' + myId]; if (me) floatText(me.x, me.y - 10, m.msg, 0xffe082); }
       if (craftOpen) buildCraft();
     } else if (m.t === 'bite') { shake = Math.max(shake, .6); SFX.hit(0, 0); SFX.build(0, 0); notice('🦈 The shark bit the boat!');
@@ -1955,6 +1955,7 @@ $('go').onclick = () => {
     } else if (m.t === 'over') {   // everyone went down: remember the result, then back to the title screen
       runOver = true; try { sessionStorage.setItem('runres', JSON.stringify({ n: m.n, d: m.d })); sessionStorage.removeItem('rejoin'); } catch (e) { }
       showGameOver(m);
+    } else if (window.v2Msg && ['quest', 'qp', 'dish', 'tgone', 'gasUsed', 'revived'].includes(m.t)) { v2Msg(m);
     } else if (window.xMsg && ['loot', 'camped', 'fish', 'fx', 'abilUsed', 'traded', 'saved', 'vendHome'].includes(m.t)) { xMsg(m);
     } else if (m.t === 'xp') {
       PF.xp[sel] = m.xp; const me = ents2['p' + myId]; if (me && m.g >= 3) floatText(me.x + 18, me.y - 40, '+' + m.g + ' xp', 0xb39ddb);
@@ -2003,7 +2004,7 @@ addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (placingId 
   if (k === 'escape') { if (craftOpen || chestId !== null || potOpen || smeltId !== null || (typeof trOpen !== 'undefined' && trOpen)) { setCraft(false); closeChest(); closePot(); closeSmelt(); window.closeTrader && closeTrader(); menuClosedAt = performance.now(); } else if (placingId) stopPlacing(); else if (typeof mapOpen !== 'undefined' && mapOpen) { /* the map closes itself */ } else if (window.xPause) xPause(); }   // Escape closes menus / cancels placing
   keys[k] = 1; }); addEventListener('keyup', e => { keys[e.key.toLowerCase()] = 0; });
 // never let a lost touch/key leave the character walking: drop all held input whenever the page loses focus or no finger is down
-function clearInput() { joy = null; mouse.down = false; if (aimStick) { aimStick = null; aimPadDraw(); } jb.style.display = jk.style.display = 'none'; act = hit = 0; for (const k in keys) keys[k] = 0; ['act', 'hit'].forEach(i => { $(i).style.transform = ''; }); }
+function clearInput() { joy = null; mouse.down = false; actStick = null; if (aimStick) { aimStick = null; aimPadDraw(); } jb.style.display = jk.style.display = 'none'; act = hit = 0; for (const k in keys) keys[k] = 0; ['act', 'hit'].forEach(i => { $(i).style.transform = ''; }); }
 addEventListener('blur', clearInput); document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); }); addEventListener('pagehide', clearInput);
 app.view.addEventListener('lostpointercapture', jend);
 addEventListener('touchend', e => { if (!e.touches.length) clearInput(); }, { passive: true }); addEventListener('touchcancel', clearInput, { passive: true });
@@ -2039,6 +2040,7 @@ function currentAim() {   // the direction you are aiming right now (aim stick, 
   if (nowT < aimHold.until) return aimHold.ang; return mouse.on ? mouseAngle() : null;
 }
 function readInput() {
+  if (guideOpen) return { dx: 0, dy: 0, am: 0, aim: 0, rn: 0, act: 0, hit: 0, aa: 0, aaim: 0, gd: 1 };
   let dx = 0, dy = 0;
   let rn = 0; if (actBlock && !(act || keys[' '] || keys.e)) actBlock = false;
   if (joy) { const px = joy.x - joy.ox, py = joy.y - joy.oy, d = Math.hypot(px, py), m = d / 55;   // responsive stick: full walking speed after only 24 px of drag (was 55), a 3 px dead zone, and the direction is exact
@@ -2046,6 +2048,7 @@ function readInput() {
   if (keys.a || keys.arrowleft) dx -= 1; if (keys.d || keys.arrowright) dx += 1; if (keys.w || keys.arrowup) dy -= 1; if (keys.s || keys.arrowdown) dy += 1;
   if (keys.shift && (dx || dy)) rn = 1;
   const aim = currentAim(), nowT = performance.now();
-  return { dx, dy, am: aim === null ? 0 : 1, aim: aim === null ? 0 : Math.round(aim * 100) / 100, rn: Math.round(rn * 100) / 100, act: !placingId && !actBlock && (act || keys[' '] || keys.e) ? 1 : 0, hit: !placingId && !fishOpen && (hit || keys.q || keys.f || keys.j || mouse.down || nowT < hitPulse) ? 1 : 0 };   // no attacking while placing something
+  const ad = actStick && Math.hypot(actStick.x - actStick.ox, actStick.y - actStick.oy) > 16 ? Math.atan2(actStick.y - actStick.oy, actStick.x - actStick.ox) : null;
+  return { dx, dy, aa: ad === null ? 0 : 1, aaim: ad === null ? 0 : Math.round(ad * 100) / 100, gd: 0, am: aim === null ? 0 : 1, aim: aim === null ? 0 : Math.round(aim * 100) / 100, rn: Math.round(rn * 100) / 100, act: !placingId && !actBlock && (act || keys[' '] || keys.e) ? 1 : 0, hit: !placingId && !fishOpen && (hit || keys.q || keys.f || keys.j || mouse.down || nowT < hitPulse) ? 1 : 0 };   // no attacking while placing something
 }
 setInterval(() => { if (ws && ws.readyState === 1 && myId) ws.send(JSON.stringify(Object.assign({ t: 'in' }, readInput()))); }, 25);   // 40 messages a second: the server steps at 30 Hz, so it always has the freshest stick position

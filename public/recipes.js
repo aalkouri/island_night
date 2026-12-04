@@ -25,7 +25,17 @@
     { id: 'rockgate', n: 'Rock Gate', e: '🏰', kind: 'gate', mat: 'r', hp: 150, cost: { wood: 0, stone: 16 }, max: 8, d: 'A gate with a stone frame: three times as tough as a wood gate. ACT / E opens and closes it.' },
     { id: 'metalwall', n: 'Metal Wall', e: '⬜', kind: 'wall', mat: 'm', hp: 1350, scrap: true, cost: { wood: 0, stone: 0, scrap: 4 }, max: 60, d: 'Riveted metal plates: three times as tough as a rock wall.' },
     { id: 'metalgate', n: 'Metal Gate', e: '🔩', kind: 'gate', mat: 'm', hp: 450, scrap: true, cost: { wood: 0, stone: 0, scrap: 8 }, max: 8, d: 'A heavy metal gate: three times as tough as a rock gate. ACT / E opens and closes it.' },
+    { id: 'gunturret', n: 'Gun Turret', e: '🔫', kind: 'gun', norot: true, scrap: true, cost: { wood: 15, stone: 15, scrap: 20 }, max: 4, d: 'Shoots whatever attacks the camp, from far away. Enemies can break it.' },
+    { id: 'flameturret', n: 'Flamethrower Turret', e: '🔥', kind: 'flame', norot: true, scrap: true, cost: { wood: 0, stone: 20, scrap: 15, gas: 1 }, max: 3, d: 'Burns everything that comes close. Needs a gas canister, from a cabin or a chest.' },
+    { id: 'dish', n: 'Satellite Dish', e: '📡', kind: 'dish', norot: true, scrap: true, cost: { wood: 120, stone: 120, scrap: 150, gold: 30 }, max: 1, d: 'Shows a huge part of the map around it, about three islands across every way.' },
   ];
+  // the parts of the crafting menu
+  const SECTIONS = ['Tools', 'Crafts', 'Defensive Structures'];
+  const sectionOf = r => r.kind === 'gear' ? 'Tools' : r.kind === 'wall' || r.kind === 'gate' || r.kind === 'spike' || r.kind === 'gun' || r.kind === 'flame' || r.item === 'trap' ? 'Defensive Structures' : 'Crafts';
+  const AIM_SEC = 2;       // how long a gun is aimed before it fires
+  const GAS_SEC = 120;     // a gas canister: the fire burns a quarter slower for this long
+  const DISH_R = 15000;    // how far a satellite dish sees
+  const CABIN_EMPTY = 0.35;   // how many of the things to open in a cabin hold nothing
   // things you can cook at a cooking pot (cost is in berries)
   const FOOD = [
     { id: 'juice', n: 'Berry Juice', e: '🧃', type: 'Drink', cost: { food: 2 }, d: 'Heals 40 HP right away.' },
@@ -37,7 +47,7 @@
   ];
   const BY = {}; LIST.forEach(r => BY[r.id] = r);
   const FOOD_BY = {}; FOOD.forEach(f => FOOD_BY[f.id] = f);
-  const ITEM_BY = Object.assign({ boat: { id: 'boat', n: 'Boat', e: '⛵' }, trap: { id: 'trap', n: 'Trap', e: '🪤' }, foot: { id: 'foot', n: "Lucky Rabbit's Foot", e: '🐾' }, campfire: { id: 'campfire', n: 'Campfire', e: '🔥' }, sloop: { id: 'sloop', n: 'Sloop', e: '🚤' }, galleon: { id: 'galleon', n: 'Galleon', e: '🛳️' } }, FOOD_BY);   // everything that can sit in a slot
+  const ITEM_BY = Object.assign({ boat: { id: 'boat', n: 'Boat', e: '⛵' }, trap: { id: 'trap', n: 'Trap', e: '🪤' }, gas: { id: 'gas', n: 'Gas canister', e: '⛽', d: 'Fills a campfire right up, and it burns 25% slower for 2 minutes.' }, campfire: { id: 'campfire', n: 'Campfire', e: '🔥' }, sloop: { id: 'sloop', n: 'Sloop', e: '🚤' }, galleon: { id: 'galleon', n: 'Galleon', e: '🛳️' } }, FOOD_BY);   // everything that can sit in a slot
   // the camp (safe ring + build area) grows a little with every fire level
   const FIRE_MAX = 20;   // the fire can be levelled up to 20 (it used to stop at 5)
   const camp = lvl => lvl <= 5 ? 140 + lvl * 40 : 340 + (lvl - 5) * 12;   // safe ring / build area: +40 per level up to 5, then +12 per level (520 at level 20)
@@ -45,8 +55,8 @@
   const fuelMax = lvl => lvl <= 5 ? 150 + (lvl - 1) * 75 : 450 + (lvl - 5) * 40;
   const SMELT = { cost: 5, time: 10, queue: 5 };   // rocks per scrap, seconds per scrap, jobs a smelter can hold
   const FIRE_R = 46;   // footprint of the fire pit (flames + stone ring)
-  const fireClear = kind => FIRE_R + (({ bench: 30, chest: 26, pot: 24, smelter: 30, wall: 24, gate: 52, spike: 30, trap: 18 })[kind] || 24) + 10;   // closest an item's centre may be to the fire: its whole body stays off the pit
-  const RADIUS = { bench: 30, chest: 26, pot: 24, smelter: 30, wall: 24, gate: 52, spike: 30, trap: 18 };   // collision radius of each placeable (shared by server and the placement ghost)
+  const fireClear = kind => FIRE_R + (({ bench: 30, chest: 26, pot: 24, smelter: 30, wall: 24, gate: 52, spike: 30, trap: 18, gun: 20, flame: 20, dish: 34 })[kind] || 24) + 10;   // closest an item's centre may be to the fire: its whole body stays off the pit
+  const RADIUS = { bench: 30, chest: 26, pot: 24, smelter: 30, wall: 24, gate: 52, spike: 30, trap: 18, gun: 20, flame: 20, dish: 34 };   // collision radius of each placeable (shared by server and the placement ghost)
   // Every island except home is split by biome: the quarter facing the home island (at 0,0) is forest, the other three
   // quarters are that island's own biome (island.b, e.g. 'd' desert). A chord at 0.404 r from the centre cuts off 25% of
   // a circle's area; the edge wobbles a little so it doesn't look ruled. Shared so the server's trees and the client's grass line up.
@@ -84,25 +94,26 @@
   const ARMOR = [0, .15, .30, .45];   // damage reduction by armor level
   const ARM_PC = { ah: 0.10, al: 0.12, ab: 0.23 };   // head / legs / body armor pieces (pelt trader): damage reduction, all three = 45%
   const armorOf = g => (g.ah ? ARM_PC.ah : 0) + (g.al ? ARM_PC.al : 0) + (g.ab ? ARM_PC.ab : 0);
-  const GUNS = { pistol: { dmg: 18, cd: .6, speed: 900, ttl: .55 }, rifle: { dmg: 40, cd: 1.1, speed: 1200, ttl: .9 } };
+  const GUNS = { pistol: { dmg: 18, cd: .6, speed: 900, ttl: .55 }, rifle: { dmg: 50, cd: 1.1, speed: 1200, ttl: .9 } };
   // The five traders found on the outer islands. offers: cost is paid from your own bag.
   const TRADERS = {
-    1: { n: 'Pelt Trader', e: '🐺', d: 'Trades wolf pelts for armor.', offers: [
+    1: { n: 'Pelt Trader', e: '🐺', d: "Trades wolf pelts for armor, and lucky rabbit's feet for boots.", offers: [
       { id: 'phood', n: 'Pelt Hood', e: '🧢', cost: { pelt: 4, scrap: 3 }, gear: 'ah', d: 'Head armor: take 10% less damage.' },
       { id: 'plegs', n: 'Pelt Leggings', e: '👖', cost: { pelt: 6, scrap: 5 }, gear: 'al', d: 'Leg armor: take 12% less damage.' },
-      { id: 'pbody', n: 'Alpha Mantle', e: '🦺', cost: { apelt: 1, pelt: 8, scrap: 8, gold: 2 }, gear: 'ab', d: 'Body armor: take 23% less damage. The strongest piece.' }] },
+      { id: 'pbody', n: 'Alpha Mantle', e: '🦺', cost: { apelt: 1, pelt: 8, scrap: 8, gold: 2 }, gear: 'ab', d: 'Body armor: take 23% less damage. The strongest piece.' },
+      { id: 'boots', n: 'Rabbit Boots', e: '🥾', cost: { foot: 2, pelt: 2, scrap: 2 }, gear: 'bt', d: 'You run 25% faster.' }] },
     2: { n: 'Fisherman', e: '🎣', d: 'Sells a fishing rod for plain resources.', offers: [
       { id: 'rod', n: 'Fishing Rod', e: '🎣', cost: { scrap: 4, gold: 1 }, gear: 'rod', d: 'Press ACT at the shore to fish: you reel in berries from the sea.' }] },
     3: { n: 'Blacksmith', e: '⚒️', d: 'Trades scrap for weapons, guns included.', offers: [
       { id: 'sword', n: 'Iron Sword', e: '🗡️', cost: { scrap: 6 }, gear: 'sword', d: '+8 melee damage.' },
-      { id: 'pistol', n: 'Pistol', e: '🔫', cost: { scrap: 10 }, gear: 'pistol', d: 'ATTACK fires bullets: 18 damage, fast, long range. Holds 6 rounds, then reloads. Comes with 24 rounds.' },
-      { id: 'rifle', n: 'Rifle', e: '🎯', cost: { scrap: 18 }, gear: 'rifle', d: 'ATTACK fires one slow, heavy shot: 40 damage, very long range. One round, then a long reload. Comes with 10 rounds.' },
-      { id: 'ammoP', n: 'Pistol rounds', e: '🔸', cost: { scrap: 2 }, ammo: 'P', amt: 20, d: '20 rounds for the pistol.' },
-      { id: 'ammoR', n: 'Rifle rounds', e: '🔹', cost: { scrap: 3 }, ammo: 'R', amt: 8, d: '8 heavy rounds for the rifle.' }] },
+      { id: 'pistol', n: 'Makeshift Pistol', e: '🔫', cost: { scrap: 10 }, gear: 'pistol', d: 'AIM, and it fires after 2 seconds; hold AIM to keep firing. 18 damage, long range. Holds 6 rounds, then reloads. Comes with 24 rounds.' },
+      { id: 'rifle', n: 'Makeshift Rifle', e: '🎯', cost: { scrap: 18 }, gear: 'rifle', d: 'AIM, and it fires one heavy shot after 2 seconds: 50 damage, very long range. One round, then a long reload. Comes with 10 rounds.' },
+      { id: 'ammoP', n: 'Pistol rounds', e: '🔸', cost: { scrap: 2 }, ammo: 'P', amt: 20, d: '20 rounds for the makeshift pistol.' },
+      { id: 'ammoR', n: 'Rifle rounds', e: '🔹', cost: { scrap: 3 }, ammo: 'R', amt: 8, d: '8 heavy rounds for the makeshift rifle.' }] },
     4: { n: 'Boat Dealer', e: '⚓', d: 'Sells bigger, faster boats that carry more loot.', offers: [
       { id: 'sloop', n: 'Sloop', e: '🚤', cost: { scrap: 8, gold: 2 }, item: 'sloop', d: 'Speed 250, 3 riders, +2 item slots while aboard. Goes into a slot; use it at the shore.' },
       { id: 'galleon', n: 'Galleon', e: '🛳️', cost: { scrap: 20, gold: 6 }, item: 'galleon', d: 'Speed 320, 4 riders, +4 item slots while aboard. Goes into a slot; use it at the shore.' }] },
     5: { n: 'Ability Unlocker', e: '🔮', d: 'Unlocks the hidden ability of the character you are playing for this game, for the right resources.', offers: [] },
   };
-  return { shapeK, SHAPE_MAX, edgeR, edgeRat, inIsland, BOATS, ARMOR, armorOf, GUNS, TRADERS, biomeAt, FIRE_MAX, fireUp, fuelMax, LIST, BY, FOOD, FOOD_BY, ITEM_BY, camp, SMELT, RADIUS, FIRE_R, fireClear, STATION_GAP: 120, WALL_GAP: 80, FOREST_CUT, homeDir, forestEdge, inForestPart, SNOW_A, snowIn, snowHalf, inSnow };
+  return { SECTIONS, sectionOf, AIM_SEC, GAS_SEC, DISH_R, CABIN_EMPTY, FOOT: { id: 'foot', n: "Lucky rabbit's foot", e: '🐾' }, shapeK, SHAPE_MAX, edgeR, edgeRat, inIsland, BOATS, ARMOR, armorOf, GUNS, TRADERS, biomeAt, FIRE_MAX, fireUp, fuelMax, LIST, BY, FOOD, FOOD_BY, ITEM_BY, camp, SMELT, RADIUS, FIRE_R, fireClear, STATION_GAP: 120, WALL_GAP: 80, FOREST_CUT, homeDir, forestEdge, inForestPart, SNOW_A, snowIn, snowHalf, inSnow };
 });
