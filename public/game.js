@@ -1185,7 +1185,7 @@ function updateGhost(me) {
     const mp = S.p.find(p => p[0] === myId), fa = mp && mp[16] !== undefined ? mp[16] / 100 : 0, x = me.x + Math.cos(fa) * 100, y = me.y + Math.sin(fa) * 100;
     let why = ''; if (mp && mp[20]) why = 'You are already in a boat'; else if (!isWaterC(x, y)) why = 'Boats only go in the water - stand at the shore and face the sea';
     else if ((S.bt || []).some(b => Math.hypot(b[1] - x, b[2] - y) < 90)) why = 'Too close to another boat';
-    const ok = !why; ghost.position.set(x, y); ghost.zIndex = y + 1; ghost.alpha = .55 + Math.sin(T * 5) * .1; ghostRot.rotation = fa;
+    const ok = !why; ghost.position.set(x, y); ghost.zIndex = y + 1; ghost.alpha = .55 + Math.sin(T * 5) * .1; ghostRot.rotation = fa; ghostRot.scale.y = Math.cos(fa) < 0 ? -1 : 1;   // mirrored like a real boat, so it is never upside down facing left
     ghostF.matrix = ok ? [0, 0, 0, 0, .35, 0, 0, 0, 0, 1, 0, 0, 0, 0, .5, 0, 0, 0, 1, 0] : [0, 0, 0, 0, 1, 0, 0, 0, 0, .3, 0, 0, 0, 0, .3, 0, 0, 0, 1, 0];
     const msg = ok ? 'Looks good - press ACT to put it down' : why, pm = $('placeMsg'); if (pm.textContent !== msg || pm.dataset.ok !== String(ok)) { pm.textContent = msg; pm.style.color = ok ? '#8dffa8' : '#ff8a80'; pm.dataset.ok = ok; }
     return;
