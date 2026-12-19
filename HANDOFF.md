@@ -118,9 +118,9 @@ Server → client: `init` (full world on join), `s` (snapshot), plus events such
 - **World features**: traders and chests in loot areas, forest cabins with doors/rooms/furniture/windows, villages, a traveling vendor every 3rd day, fishing pools, map with fog.
 
 ## 7. Deploy (production)
-- Server host alias: `games-server` (SSH). Runs as the `deploy` user; the game is installed in `/opt/game` as the systemd service `game` on port 3000, behind HTTPS at island.alkouri.com.
+- Server: VPSDime VPS 104.237.11.225, SSH alias `paperleafpress-vps`. Runs as the `adam` user; the game is installed in `/opt/game` as the systemd service `game` on port 3000, behind HTTPS at island.alkouri.com.
 - A cron job runs every minute (`~/island-night-cron.sh` → `~/island-night-pull.sh`). When `main` has a new commit it downloads it, runs a syntax check on `server.js` and `auth.js`, backs up player data, installs, restarts, and **rolls back automatically** if the game doesn't answer within 40 s. Logs: `~/island-night-deploy/deploy.log`.
-- Deploy right away: `ssh games-server 'bash ~/island-night-pull.sh'` (add `--force` to redeploy the same commit).
+- Deploy right away: `ssh paperleafpress-vps 'bash ~/island-night-pull.sh'` (add `--force` to redeploy the same commit).
 - A restart ends games in progress, but `rooms.json` restores running rooms and saves are kept.
 - Client-only changes (files in `public/`) go live with the same deploy. The Android app bundles `public/` at build time, so app users only get client changes after a new APK/AAB build (`.github/workflows/android.yml`).
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Turns on the sign-in emails. Run as root on games-server: it asks for the Resend API key (nothing shows while you paste it),
+# Turns on the sign-in emails. Run as root on the VPS (104.237.11.225): it asks for the Resend API key (nothing shows while you paste it),
 # checks it with Resend, keeps it in a root-only file, and restarts the game. Running it again replaces the key.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run this as root."; exit 1; }
